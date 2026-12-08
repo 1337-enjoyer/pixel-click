@@ -1,0 +1,390 @@
+# -*- coding: utf-8 -*-
+"""Главное окно приложения и связка всех модулей."""
+
+import queue
+import threading
+import time
+import tkinter as tk
+from tkinter import ttk, messagebox
+
+from .config import MISMATCH_OPTIONS, MISMATCH_REVERSE, SETTINGS_FILE
+from .screen import ImageGrab, grab_pixel
+from .screen_picker import ScreenPicker
+from .settings import load_settings, save_settings
+from .sound import SoundPlayer
+from .step_dialog import StepDialog
+from .steps import color_match, normalize_step
+from .worker import ClickerWorker
+
+
+class ClickerApp:
+    def __init__(self, root):
+        self.root = root
+        root.title("Автокликер по пикселю (очередь шагов)")
+        root.minsize(720, 620)
+
+        # Состояние работы
+        self.running = False
+        self.stop_event = threading.Event()
+        self.worker_thread = None
+        self.msg_queue = queue.Queue()
+
+        # Очередь шагов: список словарей (см. normalize_step)
+        self.steps = []
+
+        # Переменные интерфейса
+        self.interval_var = tk.StringVar(value="1.0")
+        self.cooldown_var = tk.StringVar(value="1.0")
+        self.on_mismatch_var = tk.StringVar(value=list(MISMATCH_OPTIONS.keys())[0])
+        self.sound_enabled_var = tk.BooleanVar(value=True)
+        self.play_sound_var = tk.BooleanVar(value=True)
+        self.restore_cursor_var = tk.BooleanVar(value=True)
+        self.status_var = tk.StringVar(value="Остановлено")
+
+        # Общие звуки программы (общий выключатель).
+        self.sound_player = SoundPlayer(enabled=self.sound_enabled_var.get())
+
+        # Выбор пикселя/области мышью.
+        self.screen_picker = ScreenPicker(self.root, log=self._log)
+
+        self._build_ui()
+        self._load_settings()
+        self._poll_queue()
+        self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+
+    # --- Построение интерфейса ---------------------------------------------
+
+    def _build_ui(self):
+        main = ttk.Frame(self.root, padding=10)
+        main.pack(fill="both", expand=True)
+
+        # --- Общие настройки ---
+        f0 = ttk.LabelFrame(main, text="Общие настройки", padding=8)
+        f0.pack(fill="x", pady=4)
+
+        ttk.Label(f0, text="Интервал между проходами, сек:")\
+            .grid(row=0, column=0, sticky="w", padx=4, pady=3)
+        ttk.Entry(f0, textvariable=self.interval_var, width=10)\
+            .grid(row=0, column=1, sticky="w", padx=4, pady=3)
+
+        ttk.Label(f0, text="Пауза после клика, сек:")\
+            .grid(row=0, column=2, sticky="w", padx=4, pady=3)
+        ttk.Entry(f0, textvariable=self.cooldown_var, width=10)\
+            .grid(row=0, column=3, sticky="w", padx=4, pady=3)
+
+        ttk.Label(f0, text="При несовпадении цвета:")\
+            .grid(row=1, column=0, sticky="w", padx=4, pady=3)
+        ttk.Combobox(
+            f0, textvariable=self.on_mismatch_var, state="readonly", width=34,
+            values=list(MISMATCH_OPTIONS.keys()),
+        ).grid(row=1, column=1, columnspan=3, sticky="w", padx=4, pady=3)
+
+        # Общий выключатель всех звуков программы.
+        ttk.Checkbutton(
+            f0, text="Воспроизводить звуки программы", variable=self.sound_enabled_var,
+            command=self._on_sound_toggle,
+        ).grid(row=2, column=0, columnspan=4, sticky="w", padx=4, pady=3)
+
+        self.play_sound_check = ttk.Checkbutton(
+            f0, text="Проигрывать звук при совпадении (общий выключатель для шагов)",
+            variable=self.play_sound_var,
+        )
+        self.play_sound_check.grid(row=3, column=0, columnspan=4, sticky="w", padx=4, pady=3)
+
+        ttk.Checkbutton(
+            f0, text="Возвращать курсор в исходную позицию после клика",
+            variable=self.restore_cursor_var,
+        ).grid(row=4, column=0, columnspan=4, sticky="w", padx=4, pady=3)
+        self._on_sound_toggle()
+
+        # --- Очередь шагов ---
+        f1 = ttk.LabelFrame(main, text="Очередь шагов (проверка пикселя → клик по области)", padding=8)
+        f1.pack(fill="both", expand=True, pady=4)
+
+        tree_frame = ttk.Frame(f1)
+        tree_frame.pack(side="left", fill="both", expand=True)
+
+        columns = ("num", "pixel", "color", "tol", "sound", "region", "name")
+        self.tree = ttk.Treeview(tree_frame, columns=columns, show="headings",
+                                 height=8, selectmode="browse")
+        self.tree.heading("num", text="№")
+        self.tree.heading("pixel", text="Пиксель (X, Y)")
+        self.tree.heading("color", text="Цвет R,G,B")
+        self.tree.heading("tol", text="Допуск")
+        self.tree.heading("sound", text="Звук")
+        self.tree.heading("region", text="Область клика (X1,Y1)-(X2,Y2)")
+        self.tree.heading("name", text="Комментарий")
+        self.tree.column("num", width=40, anchor="center")
+        self.tree.column("pixel", width=140, anchor="center")
+        self.tree.column("color", width=130, anchor="center")
+        self.tree.column("tol", width=70, anchor="center")
+        self.tree.column("sound", width=60, anchor="center")
+        self.tree.column("region", width=210, anchor="center")
+        self.tree.column("name", width=150, anchor="w")
+
+        sb = ttk.Scrollbar(tree_frame, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=sb.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+
+        self.tree.bind("<Double-1>", lambda e: self.edit_step())
+
+        btns = ttk.Frame(f1)
+        btns.pack(side="left", fill="y", padx=(8, 0))
+        ttk.Button(btns, text="Добавить", command=self.add_step).pack(fill="x", pady=2)
+        ttk.Button(btns, text="Изменить", command=self.edit_step).pack(fill="x", pady=2)
+        ttk.Button(btns, text="Удалить", command=self.delete_step).pack(fill="x", pady=2)
+        ttk.Separator(btns, orient="horizontal").pack(fill="x", pady=6)
+        ttk.Button(btns, text="Вверх", command=lambda: self.move_step(-1)).pack(fill="x", pady=2)
+        ttk.Button(btns, text="Вниз", command=lambda: self.move_step(1)).pack(fill="x", pady=2)
+        ttk.Separator(btns, orient="horizontal").pack(fill="x", pady=6)
+        ttk.Button(btns, text="Проверить сейчас", command=self.test_now).pack(fill="x", pady=2)
+
+        # --- Управление ---
+        ctrl = ttk.Frame(main)
+        ctrl.pack(fill="x", pady=6)
+        self.start_btn = ttk.Button(ctrl, text="▶ Старт", command=self.start)
+        self.start_btn.pack(side="left", padx=4)
+        self.stop_btn = ttk.Button(ctrl, text="■ Стоп", command=self.stop, state="disabled")
+        self.stop_btn.pack(side="left", padx=4)
+        ttk.Label(ctrl, text="Статус:").pack(side="left", padx=(20, 4))
+        ttk.Label(ctrl, textvariable=self.status_var).pack(side="left")
+
+        # --- Журнал ---
+        f4 = ttk.LabelFrame(main, text="Журнал", padding=6)
+        f4.pack(fill="both", expand=True, pady=4)
+        self.log_text = tk.Text(f4, height=10, width=72, state="disabled", wrap="word")
+        self.log_text.pack(side="left", fill="both", expand=True)
+        lsb = ttk.Scrollbar(f4, command=self.log_text.yview)
+        lsb.pack(side="right", fill="y")
+        self.log_text.config(yscrollcommand=lsb.set)
+
+    # --- Утилиты интерфейса -------------------------------------------------
+
+    def _log(self, message):
+        ts = time.strftime("%H:%M:%S")
+        self.log_text.config(state="normal")
+        self.log_text.insert("end", f"[{ts}] {message}\n")
+        self.log_text.see("end")
+        self.log_text.config(state="disabled")
+
+    def _poll_queue(self):
+        try:
+            while True:
+                kind, msg = self.msg_queue.get_nowait()
+                if kind == "log":
+                    self._log(msg)
+                elif kind == "status":
+                    self.status_var.set(msg)
+        except Exception:
+            pass
+        self.root.after(120, self._poll_queue)
+
+    def _on_sound_toggle(self):
+        """Включает/выключает общий звук программы и подчинённый чекбокс."""
+        enabled = bool(self.sound_enabled_var.get())
+        self.sound_player.set_enabled(enabled)
+        state = "normal" if enabled else "disabled"
+        try:
+            self.play_sound_check.config(state=state)
+        except Exception:
+            pass
+
+    # --- Работа с очередью шагов -------------------------------------------
+
+    def _refresh_tree(self, select_index=None):
+        for item in self.tree.get_children():
+            self.tree.delete(item)
+        for i, step in enumerate(self.steps):
+            col = step["color"]
+            self.tree.insert("", "end", iid=str(i), values=(
+                i + 1,
+                f"({step['check_x']}, {step['check_y']})",
+                f"{col[0]}, {col[1]}, {col[2]}",
+                step["tolerance"],
+                "вкл" if step.get("play_sound", True) else "выкл",
+                f"({step['x1']},{step['y1']})-({step['x2']},{step['y2']})",
+                step.get("name", ""),
+            ))
+        if select_index is not None and 0 <= select_index < len(self.steps):
+            iid = str(select_index)
+            self.tree.selection_set(iid)
+            self.tree.focus(iid)
+            self.tree.see(iid)
+
+    def _selected_index(self):
+        sel = self.tree.selection()
+        if not sel:
+            return None
+        try:
+            return int(sel[0])
+        except ValueError:
+            return None
+
+    def add_step(self):
+        dlg = StepDialog(self.root, self.screen_picker, None, "Добавить шаг")
+        self.root.wait_window(dlg)
+        if dlg.result is not None:
+            self.steps.append(normalize_step(dlg.result))
+            self._refresh_tree(select_index=len(self.steps) - 1)
+            self._log("Добавлен новый шаг.")
+
+    def edit_step(self):
+        idx = self._selected_index()
+        if idx is None:
+            messagebox.showinfo("Шаг", "Выберите шаг в списке.")
+            return
+        dlg = StepDialog(self.root, self.screen_picker, self.steps[idx], "Изменить шаг")
+        self.root.wait_window(dlg)
+        if dlg.result is not None:
+            self.steps[idx] = normalize_step(dlg.result)
+            self._refresh_tree(select_index=idx)
+            self._log(f"Шаг {idx + 1} изменён.")
+
+    def delete_step(self):
+        idx = self._selected_index()
+        if idx is None:
+            messagebox.showinfo("Шаг", "Выберите шаг в списке.")
+            return
+        del self.steps[idx]
+        new_sel = min(idx, len(self.steps) - 1)
+        self._refresh_tree(select_index=new_sel if new_sel >= 0 else None)
+        self._log(f"Шаг {idx + 1} удалён.")
+
+    def move_step(self, delta):
+        idx = self._selected_index()
+        if idx is None:
+            return
+        new = idx + delta
+        if not (0 <= new < len(self.steps)):
+            return
+        self.steps[idx], self.steps[new] = self.steps[new], self.steps[idx]
+        self._refresh_tree(select_index=new)
+
+    def test_now(self):
+        idx = self._selected_index()
+        if idx is None:
+            if not self.steps:
+                messagebox.showinfo("Шаг", "Список шагов пуст. Добавьте хотя бы один шаг.")
+                return
+            idx = 0
+        step = self.steps[idx]
+        try:
+            r, g, b = grab_pixel(step["check_x"], step["check_y"])
+        except Exception as e:
+            messagebox.showerror("Ошибка", f"Не удалось прочитать пиксель:\n{e}")
+            return
+        match = color_match((r, g, b), step["color"], step["tolerance"])
+        self._log(
+            f"Шаг {idx + 1}: пиксель ({step['check_x']}, {step['check_y']}) = RGB({r}, {g}, {b}); "
+            f"ожидается RGB{tuple(step['color'])} ±{step['tolerance']} -> "
+            f"{'СОВПАДЕНИЕ' if match else 'нет совпадения'}"
+        )
+
+    # --- Настройки ----------------------------------------------------------
+
+    def _load_settings(self):
+        try:
+            data = load_settings(SETTINGS_FILE)
+        except Exception as e:
+            self._log(f"Не удалось загрузить настройки: {e}")
+            data = {"steps": []}
+
+        self.interval_var.set(str(data.get("interval", 1.0)))
+        self.cooldown_var.set(str(data.get("cooldown", 1.0)))
+        self.sound_enabled_var.set(bool(data.get("sound_enabled", True)))
+        self.play_sound_var.set(bool(data.get("play_sound", True)))
+        self.restore_cursor_var.set(bool(data.get("restore_cursor", True)))
+        om = str(data.get("on_mismatch", "restart"))
+        self.on_mismatch_var.set(MISMATCH_REVERSE.get(om, list(MISMATCH_OPTIONS.keys())[0]))
+        self.steps = [normalize_step(s) for s in data.get("steps", [])]
+
+        self._on_sound_toggle()
+        self._refresh_tree()
+
+    def _save_settings(self, cfg):
+        try:
+            save_settings(cfg, SETTINGS_FILE)
+        except Exception as e:
+            self._log(f"Не удалось сохранить настройки: {e}")
+
+    def _read_config(self):
+        if not self.steps:
+            messagebox.showerror("Ошибка", "Добавьте хотя бы один шаг в очередь.")
+            return None
+        try:
+            interval = float(self.interval_var.get().replace(",", "."))
+            cooldown = float(self.cooldown_var.get().replace(",", "."))
+        except ValueError:
+            messagebox.showerror("Ошибка", "Проверьте поля «Интервал» и «Пауза»: должны быть числа.")
+            return None
+        if interval <= 0:
+            messagebox.showerror("Ошибка", "Интервал между проходами должен быть больше 0.")
+            return None
+        if cooldown < 0:
+            messagebox.showerror("Ошибка", "Пауза после клика не может быть отрицательной.")
+            return None
+        return {
+            "interval": interval,
+            "cooldown": cooldown,
+            "on_mismatch": MISMATCH_OPTIONS.get(self.on_mismatch_var.get(), "restart"),
+            "sound_enabled": bool(self.sound_enabled_var.get()),
+            "play_sound": bool(self.play_sound_var.get()),
+            "restore_cursor": bool(self.restore_cursor_var.get()),
+            "steps": [normalize_step(s) for s in self.steps],
+        }
+
+    # --- Запуск/остановка ---------------------------------------------------
+
+    def start(self):
+        if self.running:
+            return
+        if ImageGrab is None:
+            messagebox.showerror("Ошибка", "Не установлена библиотека Pillow.\nВыполните: pip install Pillow")
+            return
+        cfg = self._read_config()
+        if cfg is None:
+            return
+
+        self._save_settings(cfg)
+        self.running = True
+        self.stop_event.clear()
+        self.start_btn.config(state="disabled")
+        self.stop_btn.config(state="normal")
+        self.status_var.set(f"Работает (шагов: {len(cfg['steps'])}, интервал {cfg['interval']} сек)")
+
+        sound_note = "вкл" if cfg["sound_enabled"] else "выкл"
+        self._log(
+            f"Старт. Шагов в очереди: {len(cfg['steps'])}, интервал {cfg['interval']} сек, "
+            f"пауза после клика {cfg['cooldown']} сек, при несовпадении: "
+            f"{MISMATCH_REVERSE.get(cfg['on_mismatch'], cfg['on_mismatch'])}; "
+            f"звуки программы: {sound_note}."
+        )
+
+        self.sound_player.set_enabled(cfg["sound_enabled"])
+        worker = ClickerWorker(self.stop_event, self.msg_queue, sound_player=self.sound_player)
+        self.worker_thread = threading.Thread(target=worker.run, args=(cfg,), daemon=True)
+        self.worker_thread.start()
+
+    def stop(self):
+        if not self.running:
+            return
+        self.stop_event.set()
+        self.running = False
+        self.start_btn.config(state="normal")
+        self.stop_btn.config(state="disabled")
+        self.status_var.set("Остановлено")
+        self._log("Стоп.")
+
+    # --- Закрытие -----------------------------------------------------------
+
+    def _on_close(self):
+        self.stop_event.set()
+        self.running = False
+        try:
+            cfg = self._read_config()
+            if cfg:
+                self._save_settings(cfg)
+        except Exception:
+            pass
+        self.root.destroy()

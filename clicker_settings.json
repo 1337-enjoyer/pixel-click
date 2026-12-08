@@ -1,0 +1,42 @@
+{
+  "interval": 7.0,
+  "cooldown": 1.0,
+  "on_mismatch": "restart",
+  "sound_enabled": true,
+  "play_sound": true,
+  "restore_cursor": true,
+  "steps": [
+    {
+      "name": "отобразить задания",
+      "check_x": -1675,
+      "check_y": 691,
+      "color": [
+        255,
+        221,
+        83
+      ],
+      "tolerance": 10,
+      "x1": -1742,
+      "y1": 680,
+      "x2": -1614,
+      "y2": 710,
+      "play_sound": false
+    },
+    {
+      "name": "взять таску",
+      "check_x": -1873,
+      "check_y": 519,
+      "color": [
+        222,
+        89,
+        209
+      ],
+      "tolerance": 10,
+      "x1": -1661,
+      "y1": 698,
+      "x2": -1471,
+      "y2": 731,
+      "play_sound": true
+    }
+  ]
+}
