@@ -4,9 +4,18 @@
 import random
 import time
 
-from .screen import click_at, grab_pixel
+from .screen import click_at, grab_pixel, is_mouse_moving
 from .sound import SoundPlayer
 from .steps import color_match
+
+
+# --- Защита от «вырывания» курсора ---------------------------------------
+# Перед кликом проверяем, не двигает ли пользователь мышь прямо сейчас.
+# Если двигает — клик пропускается, чтобы не выдернуть у него курсор.
+# MOUSE_MOVE_THRESHOLD_MS — за сколько последних миллисекунд считаем
+# движение «свежим»; MOUSE_MOVE_SAMPLE_MS — интервал между замерами позиции.
+MOUSE_MOVE_THRESHOLD_MS = 100
+MOUSE_MOVE_SAMPLE_MS = 15
 
 
 class ClickerWorker:
@@ -43,6 +52,14 @@ class ClickerWorker:
 
                     r, g, b = grab_pixel(step["check_x"], step["check_y"])
                     if color_match((r, g, b), step["color"], step["tolerance"]):
+                        # Защита от вырывания курсора: если пользователь
+                        # двигает мышь прямо сейчас — не кликаем в этом цикле,
+                        # а просто пропускаем шаг (пиксель перепроверится позже).
+                        if is_mouse_moving(MOUSE_MOVE_THRESHOLD_MS, MOUSE_MOVE_SAMPLE_MS):
+                            self._emit(
+                                f"Шаг {i + 1}/{len(steps)}: мышь в движении — клик пропущен."
+                            )
+                            continue
                         x = random.randint(step["x1"], step["x2"])
                         y = random.randint(step["y1"], step["y2"])
                         self._emit(

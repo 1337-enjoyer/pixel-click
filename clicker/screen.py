@@ -112,6 +112,35 @@ def get_cursor_pos():
         return None
 
 
+# --- Защита от «вырывания» курсора ---------------------------------------
+# Функция ниже нужна кликеру, чтобы не перехватывать управление у
+# пользователя: если он прямо сейчас двигает мышью, клик лучше пропустить,
+# а не дёргать курсор в сторону. Опрос делается через get_cursor_pos().
+def is_mouse_moving(threshold_ms, sample_delay_ms):
+    """Проверяет, двигает ли пользователь мышь прямо сейчас.
+
+    Опрашивает позицию курсора в течение ``threshold_ms`` миллисекунд с
+    интервалом ``sample_delay_ms``. Если хотя бы между двумя соседними
+    замерами позиция изменилась — считаем, что мышь в движении.
+
+    Возвращает ``True``, если мышь двигается, иначе ``False``. Если
+    позицию курсора определить не удалось — возвращает ``False``, чтобы
+    не блокировать клики.
+    """
+    if threshold_ms <= 0:
+        return False
+    delay = max(sample_delay_ms, 1) / 1000.0
+    deadline = time.time() + threshold_ms / 1000.0
+    prev = get_cursor_pos()
+    while time.time() < deadline:
+        time.sleep(delay)
+        cur = get_cursor_pos()
+        if prev is not None and cur is not None and cur != prev:
+            return True
+        prev = cur
+    return False
+
+
 def set_cursor_pos(x, y):
     """Перемещает курсор в абсолютные координаты экрана."""
     x, y = int(x), int(y)

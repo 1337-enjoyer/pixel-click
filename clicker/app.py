@@ -5,9 +5,16 @@ import queue
 import threading
 import time
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, simpledialog
 
 from .config import MISMATCH_OPTIONS, MISMATCH_REVERSE, SETTINGS_FILE
+from .presets import (
+    delete_preset as delete_preset_data,
+    find_preset,
+    normalize_preset,
+    normalize_presets,
+    upsert_preset,
+)
 from .screen import ImageGrab, grab_pixel
 from .screen_picker import ScreenPicker
 from .settings import load_settings, save_settings
@@ -21,7 +28,7 @@ class ClickerApp:
     def __init__(self, root):
         self.root = root
         root.title("Автокликер по пикселю (очередь шагов)")
-        root.minsize(720, 620)
+        root.minsize(820, 640)
 
         # Состояние работы
         self.running = False
@@ -31,6 +38,11 @@ class ClickerApp:
 
         # Очередь шагов: список словарей (см. normalize_step)
         self.steps = []
+
+        # Именованные наборы шагов (пресеты) и имя активного набора.
+        self.presets = []
+        self.active_preset = ""
+        self.preset_var = tk.StringVar(value="")
 
         # Переменные интерфейса
         self.interval_var = tk.StringVar(value="1.0")
@@ -100,6 +112,22 @@ class ClickerApp:
         # --- Очередь шагов ---
         f1 = ttk.LabelFrame(main, text="Очередь шагов (проверка пикселя → клик по области)", padding=8)
         f1.pack(fill="both", expand=True, pady=4)
+
+        # --- Панель наборов шагов (пресетов) ---
+        preset_bar = ttk.Frame(f1)
+        preset_bar.pack(side="top", fill="x", pady=(0, 6))
+
+        ttk.Label(preset_bar, text="Набор шагов:").pack(side="left", padx=(0, 4))
+        self.preset_combo = ttk.Combobox(
+            preset_bar, textvariable=self.preset_var, state="readonly", width=30, values=[],
+        )
+        self.preset_combo.pack(side="left", padx=4)
+        self.preset_combo.bind("<<ComboboxSelected>>", self._on_preset_selected)
+
+        ttk.Button(preset_bar, text="Сохранить", command=self.save_preset).pack(side="left", padx=2)
+        ttk.Button(preset_bar, text="Сохранить как…", command=self.save_preset_as).pack(side="left", padx=2)
+        ttk.Button(preset_bar, text="Переименовать", command=self.rename_preset).pack(side="left", padx=2)
+        ttk.Button(preset_bar, text="Удалить набор", command=self.delete_preset).pack(side="left", padx=2)
 
         tree_frame = ttk.Frame(f1)
         tree_frame.pack(side="left", fill="both", expand=True)
@@ -189,6 +217,109 @@ class ClickerApp:
             self.play_sound_check.config(state=state)
         except Exception:
             pass
+
+    # --- Наборы шагов (пресеты) ---------------------------------------------
+
+    def _refresh_preset_combo(self):
+        """Обновляет список наборов в выпадающем списке и активный выбор."""
+        names = [p["name"] for p in self.presets]
+        self.preset_combo.configure(values=names)
+        self.preset_var.set(self.active_preset if self.active_preset in names else "")
+
+    def _sync_active_preset(self):
+        """Записывает текущие шаги в активный набор (если он выбран)."""
+        if self.active_preset:
+            upsert_preset(self.presets, self.active_preset, self.steps)
+
+    def _on_preset_selected(self, _event=None):
+        name = self.preset_var.get()
+        if name == self.active_preset:
+            return
+        self._switch_preset(name)
+
+    def _switch_preset(self, name):
+        """Переключается на выбранный набор, сохраняя правки текущего."""
+        # Автосохранение, чтобы не потерять несохранённые изменения.
+        self._sync_active_preset()
+        preset = find_preset(self.presets, name) if name else None
+        if preset is None:
+            self.active_preset = ""
+            self.preset_var.set("")
+            return
+        self.active_preset = preset["name"]
+        self.steps = [normalize_step(s) for s in preset["steps"]]
+        self.preset_var.set(self.active_preset)
+        self._refresh_tree()
+        self._save_settings(self._collect_config())
+        self._log(f"Переключено на набор «{self.active_preset}» (шагов: {len(self.steps)}).")
+
+    def save_preset(self):
+        """Сохраняет текущие шаги в активный набор (или предлагает создать)."""
+        if not self.active_preset:
+            self.save_preset_as()
+            return
+        self._sync_active_preset()
+        self._save_settings(self._collect_config())
+        self._log(f"Набор «{self.active_preset}» сохранён (шагов: {len(self.steps)}).")
+
+    def save_preset_as(self):
+        """Сохраняет текущие шаги как новый именованный набор."""
+        name = simpledialog.askstring(
+            "Сохранить набор", "Название набора шагов:", parent=self.root,
+        )
+        if not name:
+            return
+        name = name.strip()
+        if not name:
+            return
+        if name != self.active_preset and find_preset(self.presets, name) is not None:
+            if not messagebox.askyesno("Набор", f"Набор «{name}» уже существует. Перезаписать?"):
+                return
+        upsert_preset(self.presets, name, self.steps)
+        self.active_preset = name
+        self._refresh_preset_combo()
+        self._save_settings(self._collect_config())
+        self._log(f"Набор «{name}» сохранён (шагов: {len(self.steps)}).")
+
+    def rename_preset(self):
+        """Переименовывает активный набор."""
+        if not self.active_preset:
+            messagebox.showinfo("Набор", "Нет активного набора для переименования.")
+            return
+        new_name = simpledialog.askstring(
+            "Переименовать набор", "Новое название набора:",
+            initialvalue=self.active_preset, parent=self.root,
+        )
+        if not new_name:
+            return
+        new_name = new_name.strip()
+        if not new_name or new_name == self.active_preset:
+            return
+        if find_preset(self.presets, new_name) is not None:
+            messagebox.showerror("Набор", f"Набор «{new_name}» уже существует.")
+            return
+        self._sync_active_preset()
+        preset = find_preset(self.presets, self.active_preset)
+        if preset is not None:
+            preset["name"] = new_name
+        self.active_preset = new_name
+        self._refresh_preset_combo()
+        self._save_settings(self._collect_config())
+        self._log(f"Набор переименован в «{new_name}».")
+
+    def delete_preset(self):
+        """Удаляет активный набор (шаги в таблице при этом остаются)."""
+        if not self.active_preset:
+            messagebox.showinfo("Набор", "Нет активного набора для удаления.")
+            return
+        if not messagebox.askyesno("Набор", f"Удалить набор «{self.active_preset}»?"):
+            return
+        removed = self.active_preset
+        delete_preset_data(self.presets, removed)
+        self.active_preset = ""
+        self._refresh_preset_combo()
+        self._save_settings(self._collect_config())
+        self._log(f"Набор «{removed}» удалён.")
 
     # --- Работа с очередью шагов -------------------------------------------
 
@@ -299,6 +430,12 @@ class ClickerApp:
         self.on_mismatch_var.set(MISMATCH_REVERSE.get(om, list(MISMATCH_OPTIONS.keys())[0]))
         self.steps = [normalize_step(s) for s in data.get("steps", [])]
 
+        # Наборы шагов (пресеты) и активный набор.
+        self.presets = normalize_presets(data.get("presets", []))
+        active = str(data.get("active_preset", ""))
+        self.active_preset = active if find_preset(self.presets, active) else ""
+        self._refresh_preset_combo()
+
         self._on_sound_toggle()
         self._refresh_tree()
 
@@ -307,6 +444,29 @@ class ClickerApp:
             save_settings(cfg, SETTINGS_FILE)
         except Exception as e:
             self._log(f"Не удалось сохранить настройки: {e}")
+
+    def _collect_config(self):
+        """Собирает словарь настроек без валидации (для сохранения в файл)."""
+        self._sync_active_preset()
+        try:
+            interval = float(self.interval_var.get().replace(",", "."))
+        except ValueError:
+            interval = 1.0
+        try:
+            cooldown = float(self.cooldown_var.get().replace(",", "."))
+        except ValueError:
+            cooldown = 1.0
+        return {
+            "interval": interval,
+            "cooldown": cooldown,
+            "on_mismatch": MISMATCH_OPTIONS.get(self.on_mismatch_var.get(), "restart"),
+            "sound_enabled": bool(self.sound_enabled_var.get()),
+            "play_sound": bool(self.play_sound_var.get()),
+            "restore_cursor": bool(self.restore_cursor_var.get()),
+            "steps": [normalize_step(s) for s in self.steps],
+            "presets": [normalize_preset(p) for p in self.presets],
+            "active_preset": self.active_preset,
+        }
 
     def _read_config(self):
         if not self.steps:
@@ -324,15 +484,7 @@ class ClickerApp:
         if cooldown < 0:
             messagebox.showerror("Ошибка", "Пауза после клика не может быть отрицательной.")
             return None
-        return {
-            "interval": interval,
-            "cooldown": cooldown,
-            "on_mismatch": MISMATCH_OPTIONS.get(self.on_mismatch_var.get(), "restart"),
-            "sound_enabled": bool(self.sound_enabled_var.get()),
-            "play_sound": bool(self.play_sound_var.get()),
-            "restore_cursor": bool(self.restore_cursor_var.get()),
-            "steps": [normalize_step(s) for s in self.steps],
-        }
+        return self._collect_config()
 
     # --- Запуск/остановка ---------------------------------------------------
 
@@ -382,9 +534,8 @@ class ClickerApp:
         self.stop_event.set()
         self.running = False
         try:
-            cfg = self._read_config()
-            if cfg:
-                self._save_settings(cfg)
+            # Сохраняем всё состояние (в т. ч. наборы) даже при пустой очереди.
+            self._save_settings(self._collect_config())
         except Exception:
             pass
         self.root.destroy()

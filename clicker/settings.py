@@ -6,6 +6,7 @@ import json
 import os
 
 from .config import DEFAULT_SETTINGS, SETTINGS_FILE
+from .presets import find_preset, normalize_presets
 from .steps import normalize_step
 
 
@@ -26,6 +27,11 @@ def load_settings(path=SETTINGS_FILE):
     data["play_sound"] = bool(raw.get("play_sound", data["play_sound"]))
     data["sound_enabled"] = bool(raw.get("sound_enabled", data["sound_enabled"]))
     data["restore_cursor"] = bool(raw.get("restore_cursor", data["restore_cursor"]))
+
+    # Наборы шагов (пресеты) и активный набор.
+    data["presets"] = normalize_presets(raw.get("presets", []))
+    active = str(raw.get("active_preset", "")).strip()
+    data["active_preset"] = active if find_preset(data["presets"], active) else ""
 
     steps = raw.get("steps")
     if steps is None:

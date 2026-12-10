@@ -28,4 +28,7 @@ DEFAULT_SETTINGS = {
     "sound_enabled": True,
     "restore_cursor": True,
     "steps": [],
+    # Именованные наборы шагов (пресеты) и имя активного набора.
+    "presets": [],
+    "active_preset": "",
 }
