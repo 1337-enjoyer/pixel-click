@@ -5,78 +5,42 @@
   "sound_enabled": false,
   "play_sound": true,
   "restore_cursor": true,
+  "theme": "Dracula",
+  "hotkey": "Ctrl+F2",
   "steps": [
     {
       "name": "",
-      "check_x": -1685,
-      "check_y": 686,
+      "check_x": -1671,
+      "check_y": 688,
       "color": [
         255,
         221,
         83
       ],
       "tolerance": 10,
-      "x1": -1715,
-      "y1": 686,
-      "x2": -1627,
-      "y2": 706,
-      "play_sound": false
+      "x1": -1733,
+      "y1": 687,
+      "x2": -1619,
+      "y2": 708,
+      "play_sound": true
     },
     {
       "name": "",
-      "check_x": -1874,
-      "check_y": 519,
+      "check_x": -1875,
+      "check_y": 520,
       "color": [
         223,
         89,
         209
       ],
       "tolerance": 10,
-      "x1": -1561,
-      "y1": 705,
-      "x2": -1495,
-      "y2": 719,
+      "x1": -1609,
+      "y1": 698,
+      "x2": -1499,
+      "y2": 725,
       "play_sound": true
     }
   ],
-  "presets": [
-    {
-      "name": "1",
-      "steps": [
-        {
-          "name": "",
-          "check_x": -1685,
-          "check_y": 686,
-          "color": [
-            255,
-            221,
-            83
-          ],
-          "tolerance": 10,
-          "x1": -1715,
-          "y1": 686,
-          "x2": -1627,
-          "y2": 706,
-          "play_sound": false
-        },
-        {
-          "name": "",
-          "check_x": -1874,
-          "check_y": 519,
-          "color": [
-            223,
-            89,
-            209
-          ],
-          "tolerance": 10,
-          "x1": -1561,
-          "y1": 705,
-          "x2": -1495,
-          "y2": 719,
-          "play_sound": true
-        }
-      ]
-    }
-  ],
-  "active_preset": "1"
+  "presets": [],
+  "active_preset": ""
 }

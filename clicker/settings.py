@@ -27,6 +27,8 @@ def load_settings(path=SETTINGS_FILE):
     data["play_sound"] = bool(raw.get("play_sound", data["play_sound"]))
     data["sound_enabled"] = bool(raw.get("sound_enabled", data["sound_enabled"]))
     data["restore_cursor"] = bool(raw.get("restore_cursor", data["restore_cursor"]))
+    data["theme"] = str(raw.get("theme", data["theme"]))
+    data["hotkey"] = str(raw.get("hotkey", data["hotkey"]))
 
     # Наборы шагов (пресеты) и активный набор.
     data["presets"] = normalize_presets(raw.get("presets", []))

@@ -8,6 +8,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog
 
 from .config import MISMATCH_OPTIONS, MISMATCH_REVERSE, SETTINGS_FILE
+from .hotkey import HotkeyCaptureDialog, HotkeyListener, parse_hotkey
 from .presets import (
     delete_preset as delete_preset_data,
     find_preset,
@@ -21,6 +22,7 @@ from .settings import load_settings, save_settings
 from .sound import SoundPlayer
 from .step_dialog import StepDialog
 from .steps import color_match, normalize_step
+from .theme import DEFAULT_THEME, THEMES, apply_theme
 from .worker import ClickerWorker
 
 
@@ -53,14 +55,26 @@ class ClickerApp:
         self.restore_cursor_var = tk.BooleanVar(value=True)
         self.status_var = tk.StringVar(value="Остановлено")
 
+        # Внешний вид и управление.
+        self.theme_var = tk.StringVar(value=DEFAULT_THEME)
+        self.hotkey_var = tk.StringVar(value="")
+
         # Общие звуки программы (общий выключатель).
         self.sound_player = SoundPlayer(enabled=self.sound_enabled_var.get())
+
+        # Глобальная горячая клавиша старт/стоп. Срабатывание приходит через
+        # очередь сообщений, чтобы обработка шла в главном потоке tkinter.
+        self.hotkey_listener = HotkeyListener(
+            lambda: self.msg_queue.put(("hotkey", ""))
+        )
 
         # Выбор пикселя/области мышью.
         self.screen_picker = ScreenPicker(self.root, log=self._log)
 
         self._build_ui()
         self._load_settings()
+        self._apply_theme()
+        self._start_hotkey()
         self._poll_queue()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
 
@@ -108,6 +122,34 @@ class ClickerApp:
             variable=self.restore_cursor_var,
         ).grid(row=4, column=0, columnspan=4, sticky="w", padx=4, pady=3)
         self._on_sound_toggle()
+
+        # --- Внешний вид и горячие клавиши ---
+        f0b = ttk.LabelFrame(main, text="Внешний вид и управление", padding=8)
+        f0b.pack(fill="x", pady=4)
+
+        ttk.Label(f0b, text="Цветовая схема:")\
+            .grid(row=0, column=0, sticky="w", padx=4, pady=3)
+        self.theme_combo = ttk.Combobox(
+            f0b, textvariable=self.theme_var, state="readonly", width=22,
+            values=list(THEMES.keys()),
+        )
+        self.theme_combo.grid(row=0, column=1, sticky="w", padx=4, pady=3)
+        self.theme_combo.bind("<<ComboboxSelected>>", self._on_theme_change)
+
+        ttk.Label(f0b, text="Горячая клавиша старт/стоп:")\
+            .grid(row=1, column=0, sticky="w", padx=4, pady=3)
+        self.hotkey_entry = ttk.Entry(
+            f0b, textvariable=self.hotkey_var, width=22, state="readonly",
+        )
+        self.hotkey_entry.grid(row=1, column=1, sticky="w", padx=4, pady=3)
+        ttk.Button(f0b, text="Задать…", command=self._configure_hotkey)\
+            .grid(row=1, column=2, sticky="w", padx=4, pady=3)
+        ttk.Button(f0b, text="Очистить", command=self._clear_hotkey)\
+            .grid(row=1, column=3, sticky="w", padx=4, pady=3)
+        ttk.Label(
+            f0b, style="Muted.TLabel",
+            text="Работает, даже когда окно кликера не в фокусе.",
+        ).grid(row=2, column=0, columnspan=4, sticky="w", padx=4)
 
         # --- Очередь шагов ---
         f1 = ttk.LabelFrame(main, text="Очередь шагов (проверка пикселя → клик по области)", padding=8)
@@ -171,9 +213,14 @@ class ClickerApp:
         # --- Управление ---
         ctrl = ttk.Frame(main)
         ctrl.pack(fill="x", pady=6)
-        self.start_btn = ttk.Button(ctrl, text="▶ Старт", command=self.start)
+        self.start_btn = ttk.Button(
+            ctrl, text="▶ Старт", command=self.start, style="Accent.TButton",
+        )
         self.start_btn.pack(side="left", padx=4)
-        self.stop_btn = ttk.Button(ctrl, text="■ Стоп", command=self.stop, state="disabled")
+        self.stop_btn = ttk.Button(
+            ctrl, text="■ Стоп", command=self.stop, state="disabled",
+            style="Danger.TButton",
+        )
         self.stop_btn.pack(side="left", padx=4)
         ttk.Label(ctrl, text="Статус:").pack(side="left", padx=(20, 4))
         ttk.Label(ctrl, textvariable=self.status_var).pack(side="left")
@@ -196,6 +243,13 @@ class ClickerApp:
         self.log_text.see("end")
         self.log_text.config(state="disabled")
 
+    def _error(self, title, text, silent=False):
+        """Показывает ошибку или (в «тихом» режиме) пишет её в журнал."""
+        if silent:
+            self._log(f"{title}: {text}")
+        else:
+            messagebox.showerror(title, text)
+
     def _poll_queue(self):
         try:
             while True:
@@ -204,6 +258,8 @@ class ClickerApp:
                     self._log(msg)
                 elif kind == "status":
                     self.status_var.set(msg)
+                elif kind == "hotkey":
+                    self.toggle()
         except Exception:
             pass
         self.root.after(120, self._poll_queue)
@@ -217,6 +273,66 @@ class ClickerApp:
             self.play_sound_check.config(state=state)
         except Exception:
             pass
+
+    # --- Внешний вид и горячие клавиши -------------------------------------
+
+    def _apply_theme(self):
+        """Применяет выбранную цветовую схему ко всему приложению."""
+        theme = apply_theme(self.root, self.theme_var.get())
+        try:
+            self.log_text.config(
+                bg=theme["log_bg"], fg=theme["log_fg"],
+                insertbackground=theme["log_fg"],
+                selectbackground=theme["tree_sel_bg"],
+                selectforeground=theme["tree_sel_fg"],
+            )
+        except Exception:
+            pass
+
+    def _on_theme_change(self, _event=None):
+        self._apply_theme()
+        self._save_settings(self._collect_config())
+        self._log(f"Применена цветовая схема «{self.theme_var.get()}».")
+
+    def _apply_hotkey(self):
+        """Передаёт текущее сочетание слушателю горячих клавиш."""
+        keys = parse_hotkey(self.hotkey_var.get()) or []
+        self.hotkey_listener.set_hotkey(keys)
+
+    def _start_hotkey(self):
+        self._apply_hotkey()
+        self.hotkey_listener.start()
+
+    def _configure_hotkey(self):
+        """Открывает диалог записи сочетания клавиш."""
+        # На время записи отключаем текущую горячую клавишу, чтобы она не
+        # срабатывала прямо в процессе ввода.
+        self.hotkey_listener.set_hotkey([])
+        dlg = HotkeyCaptureDialog(self.root, self.hotkey_var.get())
+        self.root.wait_window(dlg)
+        if dlg.result is None:
+            self._apply_hotkey()  # отмена — вернуть прежнее сочетание
+            return
+        self.hotkey_var.set(dlg.result)
+        self._apply_hotkey()
+        self._save_settings(self._collect_config())
+        if dlg.result:
+            self._log(f"Горячая клавиша установлена: {dlg.result}.")
+        else:
+            self._log("Горячая клавиша очищена.")
+
+    def _clear_hotkey(self):
+        self.hotkey_var.set("")
+        self._apply_hotkey()
+        self._save_settings(self._collect_config())
+        self._log("Горячая клавиша очищена.")
+
+    def toggle(self):
+        """Переключает работу кликера (старт/стоп) — в т. ч. по горячей клавише."""
+        if self.running:
+            self.stop()
+        else:
+            self.start(silent=True)
 
     # --- Наборы шагов (пресеты) ---------------------------------------------
 
@@ -428,6 +544,14 @@ class ClickerApp:
         self.restore_cursor_var.set(bool(data.get("restore_cursor", True)))
         om = str(data.get("on_mismatch", "restart"))
         self.on_mismatch_var.set(MISMATCH_REVERSE.get(om, list(MISMATCH_OPTIONS.keys())[0]))
+
+        # Внешний вид и горячая клавиша.
+        theme_name = str(data.get("theme", DEFAULT_THEME))
+        if theme_name not in THEMES:
+            theme_name = DEFAULT_THEME
+        self.theme_var.set(theme_name)
+        self.hotkey_var.set(str(data.get("hotkey", "")))
+
         self.steps = [normalize_step(s) for s in data.get("steps", [])]
 
         # Наборы шагов (пресеты) и активный набор.
@@ -463,38 +587,46 @@ class ClickerApp:
             "sound_enabled": bool(self.sound_enabled_var.get()),
             "play_sound": bool(self.play_sound_var.get()),
             "restore_cursor": bool(self.restore_cursor_var.get()),
+            "theme": self.theme_var.get(),
+            "hotkey": self.hotkey_var.get(),
             "steps": [normalize_step(s) for s in self.steps],
             "presets": [normalize_preset(p) for p in self.presets],
             "active_preset": self.active_preset,
         }
 
-    def _read_config(self):
+    def _read_config(self, silent=False):
         if not self.steps:
-            messagebox.showerror("Ошибка", "Добавьте хотя бы один шаг в очередь.")
+            self._error("Ошибка", "Добавьте хотя бы один шаг в очередь.", silent)
             return None
         try:
             interval = float(self.interval_var.get().replace(",", "."))
             cooldown = float(self.cooldown_var.get().replace(",", "."))
         except ValueError:
-            messagebox.showerror("Ошибка", "Проверьте поля «Интервал» и «Пауза»: должны быть числа.")
+            self._error(
+                "Ошибка", "Проверьте поля «Интервал» и «Пауза»: должны быть числа.", silent,
+            )
             return None
         if interval <= 0:
-            messagebox.showerror("Ошибка", "Интервал между проходами должен быть больше 0.")
+            self._error("Ошибка", "Интервал между проходами должен быть больше 0.", silent)
             return None
         if cooldown < 0:
-            messagebox.showerror("Ошибка", "Пауза после клика не может быть отрицательной.")
+            self._error("Ошибка", "Пауза после клика не может быть отрицательной.", silent)
             return None
         return self._collect_config()
 
     # --- Запуск/остановка ---------------------------------------------------
 
-    def start(self):
+    def start(self, silent=False):
         if self.running:
             return
         if ImageGrab is None:
-            messagebox.showerror("Ошибка", "Не установлена библиотека Pillow.\nВыполните: pip install Pillow")
+            self._error(
+                "Ошибка",
+                "Не установлена библиотека Pillow.\nВыполните: pip install Pillow",
+                silent,
+            )
             return
-        cfg = self._read_config()
+        cfg = self._read_config(silent)
         if cfg is None:
             return
 
@@ -531,6 +663,10 @@ class ClickerApp:
     # --- Закрытие -----------------------------------------------------------
 
     def _on_close(self):
+        try:
+            self.hotkey_listener.stop()
+        except Exception:
+            pass
         self.stop_event.set()
         self.running = False
         try:

@@ -3,6 +3,8 @@
 
 import os
 
+from .theme import DEFAULT_THEME
+
 # Файл настроек лежит рядом с точкой входа (main.py), т. е. в корне проекта.
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SETTINGS_FILE = os.path.join(_PROJECT_ROOT, "clicker_settings.json")
@@ -27,6 +29,9 @@ DEFAULT_SETTINGS = {
     "play_sound": True,
     "sound_enabled": True,
     "restore_cursor": True,
+    # Внешний вид и управление.
+    "theme": DEFAULT_THEME,
+    "hotkey": "",
     "steps": [],
     # Именованные наборы шагов (пресеты) и имя активного набора.
     "presets": [],
