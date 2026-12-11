@@ -174,10 +174,11 @@ class ClickerApp:
         tree_frame = ttk.Frame(f1)
         tree_frame.pack(side="left", fill="both", expand=True)
 
-        columns = ("num", "pixel", "color", "tol", "sound", "region", "name")
+        columns = ("num", "enabled", "pixel", "color", "tol", "sound", "region", "name")
         self.tree = ttk.Treeview(tree_frame, columns=columns, show="headings",
                                  height=8, selectmode="browse")
         self.tree.heading("num", text="№")
+        self.tree.heading("enabled", text="Вкл")
         self.tree.heading("pixel", text="Пиксель (X, Y)")
         self.tree.heading("color", text="Цвет R,G,B")
         self.tree.heading("tol", text="Допуск")
@@ -185,6 +186,7 @@ class ClickerApp:
         self.tree.heading("region", text="Область клика (X1,Y1)-(X2,Y2)")
         self.tree.heading("name", text="Комментарий")
         self.tree.column("num", width=40, anchor="center")
+        self.tree.column("enabled", width=50, anchor="center")
         self.tree.column("pixel", width=140, anchor="center")
         self.tree.column("color", width=130, anchor="center")
         self.tree.column("tol", width=70, anchor="center")
@@ -197,7 +199,10 @@ class ClickerApp:
         self.tree.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
 
-        self.tree.bind("<Double-1>", lambda e: self.edit_step())
+        # Клик по колонке «Вкл» переключает шаг; двойной клик по строке
+        # (кроме этой колонки) открывает редактор.
+        self.tree.bind("<Button-1>", self._on_tree_click)
+        self.tree.bind("<Double-1>", self._on_tree_double_click)
 
         btns = ttk.Frame(f1)
         btns.pack(side="left", fill="y", padx=(8, 0))
@@ -286,6 +291,11 @@ class ClickerApp:
                 selectbackground=theme["tree_sel_bg"],
                 selectforeground=theme["tree_sel_fg"],
             )
+        except Exception:
+            pass
+        # Выключенные шаги показываем приглушённым цветом.
+        try:
+            self.tree.tag_configure("disabled", foreground=theme["muted_fg"])
         except Exception:
             pass
 
@@ -444,15 +454,17 @@ class ClickerApp:
             self.tree.delete(item)
         for i, step in enumerate(self.steps):
             col = step["color"]
+            enabled = bool(step.get("enabled", True))
             self.tree.insert("", "end", iid=str(i), values=(
                 i + 1,
+                "☑" if enabled else "☐",
                 f"({step['check_x']}, {step['check_y']})",
                 f"{col[0]}, {col[1]}, {col[2]}",
                 step["tolerance"],
                 "вкл" if step.get("play_sound", True) else "выкл",
                 f"({step['x1']},{step['y1']})-({step['x2']},{step['y2']})",
                 step.get("name", ""),
-            ))
+            ), tags=() if enabled else ("disabled",))
         if select_index is not None and 0 <= select_index < len(self.steps):
             iid = str(select_index)
             self.tree.selection_set(iid)
@@ -467,6 +479,41 @@ class ClickerApp:
             return int(sel[0])
         except ValueError:
             return None
+
+    def _on_tree_click(self, event):
+        """Клик по колонке «Вкл» переключает соответствующий шаг."""
+        if self.tree.identify("region", event.x, event.y) != "cell":
+            return
+        # Колонка «Вкл» — вторая по счёту (#1 — «№»).
+        if self.tree.identify_column(event.x) != "#2":
+            return
+        iid = self.tree.identify_row(event.y)
+        if not iid:
+            return
+        try:
+            idx = int(iid)
+        except ValueError:
+            return
+        self._toggle_step_enabled(idx)
+
+    def _on_tree_double_click(self, event):
+        """Двойной клик по строке открывает редактор (кроме колонки «Вкл»)."""
+        if self.tree.identify_column(event.x) == "#2":
+            return
+        self.edit_step()
+
+    def _toggle_step_enabled(self, idx):
+        """Включает/выключает шаг. Действует и во время работы очереди."""
+        if not (0 <= idx < len(self.steps)):
+            return
+        step = self.steps[idx]
+        step["enabled"] = not bool(step.get("enabled", True))
+        enabled = step["enabled"]
+        iid = str(idx)
+        self.tree.set(iid, "enabled", "☑" if enabled else "☐")
+        self.tree.item(iid, tags=() if enabled else ("disabled",))
+        self._log(f"Шаг {idx + 1} {'включён' if enabled else 'выключен'}.")
+        self._save_settings(self._collect_config())
 
     def add_step(self):
         dlg = StepDialog(self.root, self.screen_picker, None, "Добавить шаг")
@@ -631,6 +678,9 @@ class ClickerApp:
             return
 
         self._save_settings(cfg)
+        # Рабочий поток работает с «живым» списком шагов, чтобы включение и
+        # выключение шага чекбоксом в очереди действовало без перезапуска.
+        cfg["steps"] = self.steps
         self.running = True
         self.stop_event.clear()
         self.start_btn.config(state="disabled")

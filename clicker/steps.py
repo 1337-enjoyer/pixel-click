@@ -25,4 +25,5 @@ def normalize_step(step):
         "x2": x2,
         "y2": y2,
         "play_sound": bool(step.get("play_sound", True)),
+        "enabled": bool(step.get("enabled", True)),
     }

@@ -50,6 +50,12 @@ class ClickerWorker:
                     if self.stop_event.is_set():
                         break
 
+                    # Выключенный чекбоксом шаг полностью пропускается.
+                    # Значение читается на каждой итерации, поэтому включение
+                    # и выключение действует без перезапуска очереди.
+                    if not step.get("enabled", True):
+                        continue
+
                     r, g, b = grab_pixel(step["check_x"], step["check_y"])
                     if color_match((r, g, b), step["color"], step["tolerance"]):
                         # Защита от вырывания курсора: если пользователь

@@ -10,35 +10,37 @@
   "steps": [
     {
       "name": "",
-      "check_x": -1671,
-      "check_y": 688,
+      "check_x": 246,
+      "check_y": 632,
       "color": [
         255,
         221,
         83
       ],
       "tolerance": 10,
-      "x1": -1733,
-      "y1": 687,
-      "x2": -1619,
-      "y2": 708,
-      "play_sound": true
+      "x1": 182,
+      "y1": 626,
+      "x2": 306,
+      "y2": 653,
+      "play_sound": true,
+      "enabled": true
     },
     {
       "name": "",
-      "check_x": -1875,
-      "check_y": 520,
+      "check_x": 49,
+      "check_y": 503,
       "color": [
-        223,
-        89,
-        209
+        226,
+        64,
+        83
       ],
       "tolerance": 10,
-      "x1": -1609,
-      "y1": 698,
-      "x2": -1499,
-      "y2": 725,
-      "play_sound": true
+      "x1": 273,
+      "y1": 663,
+      "x2": 434,
+      "y2": 689,
+      "play_sound": true,
+      "enabled": false
     }
   ],
   "presets": [],

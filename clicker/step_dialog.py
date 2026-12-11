@@ -17,6 +17,9 @@ class StepDialog(tk.Toplevel):
         self.transient(master)
 
         step = step or {}
+        # Состояние «включён/выключен» задаётся чекбоксом в очереди шагов,
+        # в диалоге оно не редактируется, но должно сохраняться при изменении.
+        self._enabled = bool(step.get("enabled", True))
 
         self.name_var = tk.StringVar(value=str(step.get("name", "")))
         self.check_x_var = tk.StringVar(value=str(step.get("check_x", 0)))
@@ -165,6 +168,7 @@ class StepDialog(tk.Toplevel):
             "x2": x2,
             "y2": y2,
             "play_sound": bool(self.play_sound_var.get()),
+            "enabled": self._enabled,
         }
         self.destroy()
 
