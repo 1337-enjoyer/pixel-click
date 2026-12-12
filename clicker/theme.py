@@ -358,6 +358,36 @@ def apply_theme(root, name):
         foreground=[("active", theme["accent_fg"])],
     )
 
+    # Вкладки.
+    style.configure(
+        "TNotebook",
+        background=theme["window_bg"],
+        bordercolor=theme["panel_border"],
+        tabmargins=(2, 4, 2, 0),
+    )
+    style.configure(
+        "TNotebook.Tab",
+        background=theme["button_bg"],
+        foreground=theme["button_fg"],
+        bordercolor=theme["panel_border"],
+        lightcolor=theme["button_bg"],
+        darkcolor=theme["button_bg"],
+        padding=(14, 6),
+    )
+    style.map(
+        "TNotebook.Tab",
+        background=[
+            ("selected", theme["panel_bg"]),
+            ("active", theme["accent_hover"]),
+        ],
+        foreground=[
+            ("selected", theme["accent"]),
+            ("active", theme["accent_fg"]),
+        ],
+        lightcolor=[("selected", theme["panel_bg"])],
+        darkcolor=[("selected", theme["panel_bg"])],
+    )
+
     # Полосы прокрутки.
     for orient in ("Vertical", "Horizontal"):
         style.configure(

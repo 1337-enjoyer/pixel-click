@@ -40,8 +40,11 @@ class ClickerWorker:
         interval = cfg["interval"]
         cooldown = cfg["cooldown"]
         on_mismatch = cfg["on_mismatch"]
-        play_sound = cfg["play_sound"]
         restore_cursor = cfg.get("restore_cursor", True)
+        # «Живой» общий флаг звука шагов: читается на каждом проходе, поэтому
+        # переключение действует без перезапуска. Резерв — значение из cfg.
+        runtime = cfg.get("runtime") or {}
+        fallback_play_sound = bool(cfg.get("play_sound", True))
 
         while not self.stop_event.is_set():
             t0 = time.time()
@@ -75,7 +78,9 @@ class ClickerWorker:
                         # Клик с возвратом курсора в исходную позицию.
                         click_at(x, y, restore_cursor=restore_cursor)
                         # Звук: общий выключатель и персональная настройка шага.
-                        if play_sound and step.get("play_sound", True):
+                        # Оба читаются на каждой итерации — меняются без перезапуска.
+                        if runtime.get("play_sound", fallback_play_sound) \
+                                and step.get("play_sound", True):
                             self.sound.alert()
                         # Пауза после клика перед следующим шагом.
                         self.stop_event.wait(cooldown)

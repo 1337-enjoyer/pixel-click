@@ -62,6 +62,12 @@ class ClickerApp:
         # Общие звуки программы (общий выключатель).
         self.sound_player = SoundPlayer(enabled=self.sound_enabled_var.get())
 
+        # «Живые» флаги для рабочего потока: их можно менять без перезапуска
+        # (общий выключатель звука шагов). Рабочий поток читает их на каждом
+        # проходе, поэтому изменение действует сразу.
+        self.runtime = {"play_sound": bool(self.play_sound_var.get())}
+        self.play_sound_var.trace_add("write", self._on_play_sound_change)
+
         # Глобальная горячая клавиша старт/стоп. Срабатывание приходит через
         # очередь сообщений, чтобы обработка шла в главном потоке tkinter.
         self.hotkey_listener = HotkeyListener(
@@ -84,76 +90,19 @@ class ClickerApp:
         main = ttk.Frame(self.root, padding=10)
         main.pack(fill="both", expand=True)
 
-        # --- Общие настройки ---
-        f0 = ttk.LabelFrame(main, text="Общие настройки", padding=8)
-        f0.pack(fill="x", pady=4)
+        # --- Вкладки: очередь шагов, настройки, журнал ---
+        self.notebook = ttk.Notebook(main)
+        self.notebook.pack(fill="both", expand=True)
 
-        ttk.Label(f0, text="Интервал между проходами, сек:")\
-            .grid(row=0, column=0, sticky="w", padx=4, pady=3)
-        ttk.Entry(f0, textvariable=self.interval_var, width=10)\
-            .grid(row=0, column=1, sticky="w", padx=4, pady=3)
+        steps_tab = ttk.Frame(self.notebook, padding=8)
+        settings_tab = ttk.Frame(self.notebook, padding=8)
+        log_tab = ttk.Frame(self.notebook, padding=8)
+        self.notebook.add(steps_tab, text="Очередь шагов")
+        self.notebook.add(settings_tab, text="Настройки")
+        self.notebook.add(log_tab, text="Журнал")
 
-        ttk.Label(f0, text="Пауза после клика, сек:")\
-            .grid(row=0, column=2, sticky="w", padx=4, pady=3)
-        ttk.Entry(f0, textvariable=self.cooldown_var, width=10)\
-            .grid(row=0, column=3, sticky="w", padx=4, pady=3)
-
-        ttk.Label(f0, text="При несовпадении цвета:")\
-            .grid(row=1, column=0, sticky="w", padx=4, pady=3)
-        ttk.Combobox(
-            f0, textvariable=self.on_mismatch_var, state="readonly", width=34,
-            values=list(MISMATCH_OPTIONS.keys()),
-        ).grid(row=1, column=1, columnspan=3, sticky="w", padx=4, pady=3)
-
-        # Общий выключатель всех звуков программы.
-        ttk.Checkbutton(
-            f0, text="Воспроизводить звуки программы", variable=self.sound_enabled_var,
-            command=self._on_sound_toggle,
-        ).grid(row=2, column=0, columnspan=4, sticky="w", padx=4, pady=3)
-
-        self.play_sound_check = ttk.Checkbutton(
-            f0, text="Проигрывать звук при совпадении (общий выключатель для шагов)",
-            variable=self.play_sound_var,
-        )
-        self.play_sound_check.grid(row=3, column=0, columnspan=4, sticky="w", padx=4, pady=3)
-
-        ttk.Checkbutton(
-            f0, text="Возвращать курсор в исходную позицию после клика",
-            variable=self.restore_cursor_var,
-        ).grid(row=4, column=0, columnspan=4, sticky="w", padx=4, pady=3)
-        self._on_sound_toggle()
-
-        # --- Внешний вид и горячие клавиши ---
-        f0b = ttk.LabelFrame(main, text="Внешний вид и управление", padding=8)
-        f0b.pack(fill="x", pady=4)
-
-        ttk.Label(f0b, text="Цветовая схема:")\
-            .grid(row=0, column=0, sticky="w", padx=4, pady=3)
-        self.theme_combo = ttk.Combobox(
-            f0b, textvariable=self.theme_var, state="readonly", width=22,
-            values=list(THEMES.keys()),
-        )
-        self.theme_combo.grid(row=0, column=1, sticky="w", padx=4, pady=3)
-        self.theme_combo.bind("<<ComboboxSelected>>", self._on_theme_change)
-
-        ttk.Label(f0b, text="Горячая клавиша старт/стоп:")\
-            .grid(row=1, column=0, sticky="w", padx=4, pady=3)
-        self.hotkey_entry = ttk.Entry(
-            f0b, textvariable=self.hotkey_var, width=22, state="readonly",
-        )
-        self.hotkey_entry.grid(row=1, column=1, sticky="w", padx=4, pady=3)
-        ttk.Button(f0b, text="Задать…", command=self._configure_hotkey)\
-            .grid(row=1, column=2, sticky="w", padx=4, pady=3)
-        ttk.Button(f0b, text="Очистить", command=self._clear_hotkey)\
-            .grid(row=1, column=3, sticky="w", padx=4, pady=3)
-        ttk.Label(
-            f0b, style="Muted.TLabel",
-            text="Работает, даже когда окно кликера не в фокусе.",
-        ).grid(row=2, column=0, columnspan=4, sticky="w", padx=4)
-
-        # --- Очередь шагов ---
-        f1 = ttk.LabelFrame(main, text="Очередь шагов (проверка пикселя → клик по области)", padding=8)
-        f1.pack(fill="both", expand=True, pady=4)
+        # --- Вкладка «Очередь шагов» ---
+        f1 = steps_tab
 
         # --- Панель наборов шагов (пресетов) ---
         preset_bar = ttk.Frame(f1)
@@ -199,8 +148,8 @@ class ClickerApp:
         self.tree.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
 
-        # Клик по колонке «Вкл» переключает шаг; двойной клик по строке
-        # (кроме этой колонки) открывает редактор.
+        # Клик по колонкам «Вкл» и «Звук» переключает настройку шага;
+        # двойной клик по строке (кроме этих колонок) открывает редактор.
         self.tree.bind("<Button-1>", self._on_tree_click)
         self.tree.bind("<Double-1>", self._on_tree_double_click)
 
@@ -215,9 +164,86 @@ class ClickerApp:
         ttk.Separator(btns, orient="horizontal").pack(fill="x", pady=6)
         ttk.Button(btns, text="Проверить сейчас", command=self.test_now).pack(fill="x", pady=2)
 
-        # --- Управление ---
+        # --- Вкладка «Настройки» ---
+        # --- Общие настройки ---
+        f0 = ttk.LabelFrame(settings_tab, text="Общие настройки", padding=8)
+        f0.pack(fill="x", pady=4)
+
+        ttk.Label(f0, text="Интервал между проходами, сек:")\
+            .grid(row=0, column=0, sticky="w", padx=4, pady=3)
+        ttk.Entry(f0, textvariable=self.interval_var, width=10)\
+            .grid(row=0, column=1, sticky="w", padx=4, pady=3)
+
+        ttk.Label(f0, text="Пауза после клика, сек:")\
+            .grid(row=0, column=2, sticky="w", padx=4, pady=3)
+        ttk.Entry(f0, textvariable=self.cooldown_var, width=10)\
+            .grid(row=0, column=3, sticky="w", padx=4, pady=3)
+
+        ttk.Label(f0, text="При несовпадении цвета:")\
+            .grid(row=1, column=0, sticky="w", padx=4, pady=3)
+        ttk.Combobox(
+            f0, textvariable=self.on_mismatch_var, state="readonly", width=34,
+            values=list(MISMATCH_OPTIONS.keys()),
+        ).grid(row=1, column=1, columnspan=3, sticky="w", padx=4, pady=3)
+
+        # Общий выключатель всех звуков программы.
+        ttk.Checkbutton(
+            f0, text="Воспроизводить звуки программы", variable=self.sound_enabled_var,
+            command=self._on_sound_toggle,
+        ).grid(row=2, column=0, columnspan=4, sticky="w", padx=4, pady=3)
+
+        self.play_sound_check = ttk.Checkbutton(
+            f0, text="Проигрывать звук при совпадении (общий выключатель для шагов)",
+            variable=self.play_sound_var,
+        )
+        self.play_sound_check.grid(row=3, column=0, columnspan=4, sticky="w", padx=4, pady=3)
+
+        ttk.Checkbutton(
+            f0, text="Возвращать курсор в исходную позицию после клика",
+            variable=self.restore_cursor_var,
+        ).grid(row=4, column=0, columnspan=4, sticky="w", padx=4, pady=3)
+        self._on_sound_toggle()
+
+        # --- Внешний вид и горячие клавиши ---
+        f0b = ttk.LabelFrame(settings_tab, text="Внешний вид и управление", padding=8)
+        f0b.pack(fill="x", pady=4)
+
+        ttk.Label(f0b, text="Цветовая схема:")\
+            .grid(row=0, column=0, sticky="w", padx=4, pady=3)
+        self.theme_combo = ttk.Combobox(
+            f0b, textvariable=self.theme_var, state="readonly", width=22,
+            values=list(THEMES.keys()),
+        )
+        self.theme_combo.grid(row=0, column=1, sticky="w", padx=4, pady=3)
+        self.theme_combo.bind("<<ComboboxSelected>>", self._on_theme_change)
+
+        ttk.Label(f0b, text="Горячая клавиша старт/стоп:")\
+            .grid(row=1, column=0, sticky="w", padx=4, pady=3)
+        self.hotkey_entry = ttk.Entry(
+            f0b, textvariable=self.hotkey_var, width=22, state="readonly",
+        )
+        self.hotkey_entry.grid(row=1, column=1, sticky="w", padx=4, pady=3)
+        ttk.Button(f0b, text="Задать…", command=self._configure_hotkey)\
+            .grid(row=1, column=2, sticky="w", padx=4, pady=3)
+        ttk.Button(f0b, text="Очистить", command=self._clear_hotkey)\
+            .grid(row=1, column=3, sticky="w", padx=4, pady=3)
+        ttk.Label(
+            f0b, style="Muted.TLabel",
+            text="Работает, даже когда окно кликера не в фокусе.",
+        ).grid(row=2, column=0, columnspan=4, sticky="w", padx=4)
+
+        # --- Вкладка «Журнал» ---
+        f4 = ttk.LabelFrame(log_tab, text="Журнал", padding=6)
+        f4.pack(fill="both", expand=True, pady=4)
+        self.log_text = tk.Text(f4, height=10, width=72, state="disabled", wrap="word")
+        self.log_text.pack(side="left", fill="both", expand=True)
+        lsb = ttk.Scrollbar(f4, command=self.log_text.yview)
+        lsb.pack(side="right", fill="y")
+        self.log_text.config(yscrollcommand=lsb.set)
+
+        # --- Управление (всегда видно под вкладками) ---
         ctrl = ttk.Frame(main)
-        ctrl.pack(fill="x", pady=6)
+        ctrl.pack(fill="x", pady=(8, 0))
         self.start_btn = ttk.Button(
             ctrl, text="▶ Старт", command=self.start, style="Accent.TButton",
         )
@@ -229,15 +255,6 @@ class ClickerApp:
         self.stop_btn.pack(side="left", padx=4)
         ttk.Label(ctrl, text="Статус:").pack(side="left", padx=(20, 4))
         ttk.Label(ctrl, textvariable=self.status_var).pack(side="left")
-
-        # --- Журнал ---
-        f4 = ttk.LabelFrame(main, text="Журнал", padding=6)
-        f4.pack(fill="both", expand=True, pady=4)
-        self.log_text = tk.Text(f4, height=10, width=72, state="disabled", wrap="word")
-        self.log_text.pack(side="left", fill="both", expand=True)
-        lsb = ttk.Scrollbar(f4, command=self.log_text.yview)
-        lsb.pack(side="right", fill="y")
-        self.log_text.config(yscrollcommand=lsb.set)
 
     # --- Утилиты интерфейса -------------------------------------------------
 
@@ -278,6 +295,14 @@ class ClickerApp:
             self.play_sound_check.config(state=state)
         except Exception:
             pass
+
+    def _on_play_sound_change(self, *_args):
+        """Обновляет общий флаг звука шагов для рабочего потока.
+
+        Флаг лежит в ``self.runtime`` и читается рабочим потоком на каждом
+        проходе, поэтому переключение действует без перезапуска очереди.
+        """
+        self.runtime["play_sound"] = bool(self.play_sound_var.get())
 
     # --- Внешний вид и горячие клавиши -------------------------------------
 
@@ -461,7 +486,7 @@ class ClickerApp:
                 f"({step['check_x']}, {step['check_y']})",
                 f"{col[0]}, {col[1]}, {col[2]}",
                 step["tolerance"],
-                "вкл" if step.get("play_sound", True) else "выкл",
+                "☑" if step.get("play_sound", True) else "☐",
                 f"({step['x1']},{step['y1']})-({step['x2']},{step['y2']})",
                 step.get("name", ""),
             ), tags=() if enabled else ("disabled",))
@@ -481,11 +506,11 @@ class ClickerApp:
             return None
 
     def _on_tree_click(self, event):
-        """Клик по колонке «Вкл» переключает соответствующий шаг."""
+        """Клик по колонкам «Вкл» (#2) и «Звук» (#6) переключает настройку."""
         if self.tree.identify("region", event.x, event.y) != "cell":
             return
-        # Колонка «Вкл» — вторая по счёту (#1 — «№»).
-        if self.tree.identify_column(event.x) != "#2":
+        col = self.tree.identify_column(event.x)
+        if col not in ("#2", "#6"):
             return
         iid = self.tree.identify_row(event.y)
         if not iid:
@@ -494,11 +519,14 @@ class ClickerApp:
             idx = int(iid)
         except ValueError:
             return
-        self._toggle_step_enabled(idx)
+        if col == "#2":
+            self._toggle_step_enabled(idx)
+        else:
+            self._toggle_step_sound(idx)
 
     def _on_tree_double_click(self, event):
-        """Двойной клик по строке открывает редактор (кроме колонки «Вкл»)."""
-        if self.tree.identify_column(event.x) == "#2":
+        """Двойной клик по строке открывает редактор (кроме колонок-переключателей)."""
+        if self.tree.identify_column(event.x) in ("#2", "#6"):
             return
         self.edit_step()
 
@@ -513,6 +541,21 @@ class ClickerApp:
         self.tree.set(iid, "enabled", "☑" if enabled else "☐")
         self.tree.item(iid, tags=() if enabled else ("disabled",))
         self._log(f"Шаг {idx + 1} {'включён' if enabled else 'выключен'}.")
+        self._save_settings(self._collect_config())
+
+    def _toggle_step_sound(self, idx):
+        """Включает/выключает звук при совпадении для шага.
+
+        Значение читается рабочим потоком на каждой итерации, поэтому
+        переключение действует без перезапуска очереди.
+        """
+        if not (0 <= idx < len(self.steps)):
+            return
+        step = self.steps[idx]
+        step["play_sound"] = not bool(step.get("play_sound", True))
+        on = step["play_sound"]
+        self.tree.set(str(idx), "sound", "☑" if on else "☐")
+        self._log(f"Шаг {idx + 1}: звук при совпадении {'включён' if on else 'выключен'}.")
         self._save_settings(self._collect_config())
 
     def add_step(self):
@@ -681,6 +724,8 @@ class ClickerApp:
         # Рабочий поток работает с «живым» списком шагов, чтобы включение и
         # выключение шага чекбоксом в очереди действовало без перезапуска.
         cfg["steps"] = self.steps
+        # «Живые» флаги звука, изменяемые без перезапуска.
+        cfg["runtime"] = self.runtime
         self.running = True
         self.stop_event.clear()
         self.start_btn.config(state="disabled")
