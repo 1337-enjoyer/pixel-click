@@ -74,8 +74,101 @@ def _grab(bbox=None):
         return ImageGrab.grab(bbox=bbox)
 
 
+# --- Быстрое чтение пикселя через GDI ------------------------------------
+# ImageGrab.grab при all_screens=True снимает ВЕСЬ рабочий стол и только потом
+# обрезает его до запрошенной области. Для чтения одного пикселя это очень
+# дорого (десятки миллисекунд на каждый шаг). Вместо этого копируем через
+# BitBlt только область 1×1 в память — это на порядки быстрее, а результат
+# совпадает с ImageGrab (оба пути используют один и тот же BitBlt).
+
+_SRCCOPY = 0x00CC0020
+
+try:  # ctypes-обвязка доступна только в Windows.
+    _user32 = ctypes.windll.user32
+    _gdi32 = ctypes.windll.gdi32
+
+    # Явные типы важны: без них ctypes вернёт handle'ы как 32-битные int,
+    # и на 64-битном Python они будут обрезаны.
+    _user32.GetDC.argtypes = [ctypes.c_void_p]
+    _user32.GetDC.restype = ctypes.c_void_p
+    _user32.ReleaseDC.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    _user32.ReleaseDC.restype = ctypes.c_int
+
+    _gdi32.CreateCompatibleDC.argtypes = [ctypes.c_void_p]
+    _gdi32.CreateCompatibleDC.restype = ctypes.c_void_p
+    _gdi32.CreateCompatibleBitmap.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
+    _gdi32.CreateCompatibleBitmap.restype = ctypes.c_void_p
+    _gdi32.SelectObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    _gdi32.SelectObject.restype = ctypes.c_void_p
+    _gdi32.DeleteObject.argtypes = [ctypes.c_void_p]
+    _gdi32.DeleteObject.restype = ctypes.c_int
+    _gdi32.DeleteDC.argtypes = [ctypes.c_void_p]
+    _gdi32.DeleteDC.restype = ctypes.c_int
+    _gdi32.BitBlt.argtypes = [
+        ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+        ctypes.c_int, ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
+        ctypes.c_uint32,
+    ]
+    _gdi32.BitBlt.restype = ctypes.c_int
+    _gdi32.GetPixel.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
+    _gdi32.GetPixel.restype = ctypes.c_uint32
+    _HAS_GDI = True
+except Exception:  # pragma: no cover - не Windows
+    _HAS_GDI = False
+
+
+def _grab_pixel_gdi(x, y):
+    """RGB пикселя через GDI BitBlt области 1×1.
+
+    Возвращает ``(r, g, b)`` либо ``None``, если прочитать не удалось
+    (тогда вызывающий код откатится на ImageGrab).
+    """
+    if not _HAS_GDI:
+        return None
+    hdc_screen = hdc_mem = hbmp = old = None
+    try:
+        hdc_screen = _user32.GetDC(None)
+        if not hdc_screen:
+            return None
+        hdc_mem = _gdi32.CreateCompatibleDC(hdc_screen)
+        if not hdc_mem:
+            return None
+        hbmp = _gdi32.CreateCompatibleBitmap(hdc_screen, 1, 1)
+        if not hbmp:
+            return None
+        old = _gdi32.SelectObject(hdc_mem, hbmp)
+        # Копируем ровно один пиксель из экрана в память.
+        if not _gdi32.BitBlt(
+            hdc_mem, 0, 0, 1, 1, hdc_screen, int(x), int(y), _SRCCOPY
+        ):
+            return None
+        color = _gdi32.GetPixel(hdc_mem, 0, 0)
+        if color == 0xFFFFFFFF:  # CLR_INVALID
+            return None
+        # COLORREF упакован как 0x00BBGGRR.
+        return color & 0xFF, (color >> 8) & 0xFF, (color >> 16) & 0xFF
+    except Exception:
+        return None
+    finally:
+        if hdc_mem and old:
+            _gdi32.SelectObject(hdc_mem, old)
+        if hbmp:
+            _gdi32.DeleteObject(hbmp)
+        if hdc_mem:
+            _gdi32.DeleteDC(hdc_mem)
+        if hdc_screen:
+            _user32.ReleaseDC(None, hdc_screen)
+
+
 def grab_pixel(x, y):
-    """RGB-цвет пикселя по абсолютным координатам экрана (любой монитор)."""
+    """RGB-цвет пикселя по абсолютным координатам экрана (любой монитор).
+
+    Сначала пробуем быстрый путь через GDI (BitBlt области 1×1); при любой
+    ошибке откатываемся на прежний способ через ImageGrab.
+    """
+    rgb = _grab_pixel_gdi(x, y)
+    if rgb is not None:
+        return rgb
     im = _grab((int(x), int(y), int(x) + 1, int(y) + 1))
     return im.getpixel((0, 0))[:3]  # type: ignore
 
