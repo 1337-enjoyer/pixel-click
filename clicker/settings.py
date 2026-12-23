@@ -29,6 +29,9 @@ def load_settings(path=SETTINGS_FILE):
     data["restore_cursor"] = bool(raw.get("restore_cursor", data["restore_cursor"]))
     data["theme"] = str(raw.get("theme", data["theme"]))
     data["hotkey"] = str(raw.get("hotkey", data["hotkey"]))
+    data["browser_tab_title"] = str(
+        raw.get("browser_tab_title", data["browser_tab_title"])
+    )
 
     # Наборы шагов (пресеты) и активный набор.
     data["presets"] = normalize_presets(raw.get("presets", []))

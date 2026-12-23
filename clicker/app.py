@@ -7,7 +7,13 @@ import time
 import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog
 
-from .config import MISMATCH_OPTIONS, MISMATCH_REVERSE, SETTINGS_FILE
+from .config import (
+    DEFAULT_BROWSER_TAB_TITLE,
+    MISMATCH_OPTIONS,
+    MISMATCH_REVERSE,
+    SETTINGS_FILE,
+    STEP_TYPE_MOVE_WINDOW,
+)
 from .hotkey import HotkeyCaptureDialog, HotkeyListener, parse_hotkey
 from .presets import (
     delete_preset as delete_preset_data,
@@ -58,6 +64,8 @@ class ClickerApp:
         # Внешний вид и управление.
         self.theme_var = tk.StringVar(value=DEFAULT_THEME)
         self.hotkey_var = tk.StringVar(value="")
+        # Заголовок вкладки браузера по умолчанию (для поиска окна).
+        self.browser_tab_title_var = tk.StringVar(value=DEFAULT_BROWSER_TAB_TITLE)
 
         # Общие звуки программы (общий выключатель).
         self.sound_player = SoundPlayer(enabled=self.sound_enabled_var.get())
@@ -123,24 +131,26 @@ class ClickerApp:
         tree_frame = ttk.Frame(f1)
         tree_frame.pack(side="left", fill="both", expand=True)
 
-        columns = ("num", "enabled", "pixel", "color", "tol", "sound", "region", "name")
+        columns = ("num", "type", "enabled", "pixel", "color", "tol", "sound", "action", "name")
         self.tree = ttk.Treeview(tree_frame, columns=columns, show="headings",
                                  height=8, selectmode="browse")
         self.tree.heading("num", text="№")
+        self.tree.heading("type", text="Тип")
         self.tree.heading("enabled", text="Вкл")
         self.tree.heading("pixel", text="Пиксель (X, Y)")
         self.tree.heading("color", text="Цвет R,G,B")
         self.tree.heading("tol", text="Допуск")
         self.tree.heading("sound", text="Звук")
-        self.tree.heading("region", text="Область клика (X1,Y1)-(X2,Y2)")
+        self.tree.heading("action", text="Действие")
         self.tree.heading("name", text="Комментарий")
         self.tree.column("num", width=40, anchor="center")
+        self.tree.column("type", width=80, anchor="center")
         self.tree.column("enabled", width=50, anchor="center")
         self.tree.column("pixel", width=140, anchor="center")
-        self.tree.column("color", width=130, anchor="center")
-        self.tree.column("tol", width=70, anchor="center")
+        self.tree.column("color", width=120, anchor="center")
+        self.tree.column("tol", width=60, anchor="center")
         self.tree.column("sound", width=60, anchor="center")
-        self.tree.column("region", width=210, anchor="center")
+        self.tree.column("action", width=220, anchor="center")
         self.tree.column("name", width=150, anchor="w")
 
         sb = ttk.Scrollbar(tree_frame, orient="vertical", command=self.tree.yview)
@@ -231,6 +241,24 @@ class ClickerApp:
             f0b, style="Muted.TLabel",
             text="Работает, даже когда окно кликера не в фокусе.",
         ).grid(row=2, column=0, columnspan=4, sticky="w", padx=4)
+
+        # --- Браузер ---
+        f0c = ttk.LabelFrame(settings_tab, text="Браузер", padding=8)
+        f0c.pack(fill="x", pady=4)
+
+        ttk.Label(f0c, text="Заголовок вкладки браузера по умолчанию:")\
+            .grid(row=0, column=0, sticky="w", padx=4, pady=3)
+        self.browser_tab_title_entry = ttk.Entry(
+            f0c, textvariable=self.browser_tab_title_var, width=30,
+        )
+        self.browser_tab_title_entry.grid(row=0, column=1, sticky="w", padx=4, pady=3)
+        self.browser_tab_title_entry.bind(
+            "<FocusOut>", lambda e: self._save_settings(self._collect_config())
+        )
+        ttk.Label(
+            f0c, style="Muted.TLabel",
+            text="Используется для поиска нужного окна браузера по названию активной вкладки.",
+        ).grid(row=1, column=0, columnspan=2, sticky="w", padx=4)
 
         # --- Вкладка «Журнал» ---
         f4 = ttk.LabelFrame(log_tab, text="Журнал", padding=6)
@@ -480,14 +508,21 @@ class ClickerApp:
         for i, step in enumerate(self.steps):
             col = step["color"]
             enabled = bool(step.get("enabled", True))
+            is_window = step.get("type") == STEP_TYPE_MOVE_WINDOW
+            if is_window:
+                action = (f"окно ({step['window_x']},{step['window_y']}) "
+                          f"{step['window_width']}×{step['window_height']}")
+            else:
+                action = f"({step['x1']},{step['y1']})-({step['x2']},{step['y2']})"
             self.tree.insert("", "end", iid=str(i), values=(
                 i + 1,
+                "Окно" if is_window else "Клик",
                 "☑" if enabled else "☐",
                 f"({step['check_x']}, {step['check_y']})",
                 f"{col[0]}, {col[1]}, {col[2]}",
                 step["tolerance"],
                 "☑" if step.get("play_sound", True) else "☐",
-                f"({step['x1']},{step['y1']})-({step['x2']},{step['y2']})",
+                action,
                 step.get("name", ""),
             ), tags=() if enabled else ("disabled",))
         if select_index is not None and 0 <= select_index < len(self.steps):
@@ -506,11 +541,11 @@ class ClickerApp:
             return None
 
     def _on_tree_click(self, event):
-        """Клик по колонкам «Вкл» (#2) и «Звук» (#6) переключает настройку."""
+        """Клик по колонкам «Вкл» (#3) и «Звук» (#7) переключает настройку."""
         if self.tree.identify("region", event.x, event.y) != "cell":
             return
         col = self.tree.identify_column(event.x)
-        if col not in ("#2", "#6"):
+        if col not in ("#3", "#7"):
             return
         iid = self.tree.identify_row(event.y)
         if not iid:
@@ -519,14 +554,14 @@ class ClickerApp:
             idx = int(iid)
         except ValueError:
             return
-        if col == "#2":
+        if col == "#3":
             self._toggle_step_enabled(idx)
         else:
             self._toggle_step_sound(idx)
 
     def _on_tree_double_click(self, event):
         """Двойной клик по строке открывает редактор (кроме колонок-переключателей)."""
-        if self.tree.identify_column(event.x) in ("#2", "#6"):
+        if self.tree.identify_column(event.x) in ("#3", "#7"):
             return
         self.edit_step()
 
@@ -558,8 +593,15 @@ class ClickerApp:
         self._log(f"Шаг {idx + 1}: звук при совпадении {'включён' if on else 'выключен'}.")
         self._save_settings(self._collect_config())
 
+    def _default_tab_title(self):
+        """Заголовок вкладки браузера по умолчанию (из общих настроек)."""
+        return self.browser_tab_title_var.get().strip() or DEFAULT_BROWSER_TAB_TITLE
+
     def add_step(self):
-        dlg = StepDialog(self.root, self.screen_picker, None, "Добавить шаг")
+        dlg = StepDialog(
+            self.root, self.screen_picker, None, "Добавить шаг",
+            default_tab_title=self._default_tab_title(),
+        )
         self.root.wait_window(dlg)
         if dlg.result is not None:
             self.steps.append(normalize_step(dlg.result))
@@ -571,7 +613,10 @@ class ClickerApp:
         if idx is None:
             messagebox.showinfo("Шаг", "Выберите шаг в списке.")
             return
-        dlg = StepDialog(self.root, self.screen_picker, self.steps[idx], "Изменить шаг")
+        dlg = StepDialog(
+            self.root, self.screen_picker, self.steps[idx], "Изменить шаг",
+            default_tab_title=self._default_tab_title(),
+        )
         self.root.wait_window(dlg)
         if dlg.result is not None:
             self.steps[idx] = normalize_step(dlg.result)
@@ -641,6 +686,9 @@ class ClickerApp:
             theme_name = DEFAULT_THEME
         self.theme_var.set(theme_name)
         self.hotkey_var.set(str(data.get("hotkey", "")))
+        self.browser_tab_title_var.set(
+            str(data.get("browser_tab_title", DEFAULT_BROWSER_TAB_TITLE))
+        )
 
         self.steps = [normalize_step(s) for s in data.get("steps", [])]
 
@@ -679,6 +727,7 @@ class ClickerApp:
             "restore_cursor": bool(self.restore_cursor_var.get()),
             "theme": self.theme_var.get(),
             "hotkey": self.hotkey_var.get(),
+            "browser_tab_title": self.browser_tab_title_var.get().strip(),
             "steps": [normalize_step(s) for s in self.steps],
             "presets": [normalize_preset(p) for p in self.presets],
             "active_preset": self.active_preset,

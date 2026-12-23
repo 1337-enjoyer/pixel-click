@@ -4,9 +4,11 @@
 import random
 import time
 
+from .config import STEP_TYPE_MOVE_WINDOW
 from .screen import click_at, grab_pixel, is_mouse_moving
 from .sound import SoundPlayer
 from .steps import color_match
+from .windows import find_window_by_title, move_window_to
 
 
 # --- Защита от «вырывания» курсора ---------------------------------------
@@ -61,28 +63,33 @@ class ClickerWorker:
 
                     r, g, b = grab_pixel(step["check_x"], step["check_y"])
                     if color_match((r, g, b), step["color"], step["tolerance"]):
-                        # Защита от вырывания курсора: если пользователь
-                        # двигает мышь прямо сейчас — не кликаем в этом цикле,
-                        # а просто пропускаем шаг (пиксель перепроверится позже).
-                        if is_mouse_moving(MOUSE_MOVE_THRESHOLD_MS, MOUSE_MOVE_SAMPLE_MS):
+                        if step.get("type") == STEP_TYPE_MOVE_WINDOW:
+                            # Шаг «перемещение окна браузера»: вместо клика
+                            # переносим нужное окно в заданные координаты.
+                            self._move_browser_window(i, len(steps), step, (r, g, b), cfg)
+                        else:
+                            # Защита от вырывания курсора: если пользователь
+                            # двигает мышь прямо сейчас — не кликаем в этом цикле,
+                            # а просто пропускаем шаг (пиксель перепроверится позже).
+                            if is_mouse_moving(MOUSE_MOVE_THRESHOLD_MS, MOUSE_MOVE_SAMPLE_MS):
+                                self._emit(
+                                    f"Шаг {i + 1}/{len(steps)}: мышь в движении — клик пропущен."
+                                )
+                                continue
+                            x = random.randint(step["x1"], step["x2"])
+                            y = random.randint(step["y1"], step["y2"])
                             self._emit(
-                                f"Шаг {i + 1}/{len(steps)}: мышь в движении — клик пропущен."
+                                f"Шаг {i + 1}/{len(steps)}: совпадение RGB({r}, {g}, {b}) "
+                                f"→ клик в ({x}, {y})"
                             )
-                            continue
-                        x = random.randint(step["x1"], step["x2"])
-                        y = random.randint(step["y1"], step["y2"])
-                        self._emit(
-                            f"Шаг {i + 1}/{len(steps)}: совпадение RGB({r}, {g}, {b}) "
-                            f"→ клик в ({x}, {y})"
-                        )
-                        # Клик с возвратом курсора в исходную позицию.
-                        click_at(x, y, restore_cursor=restore_cursor)
+                            # Клик с возвратом курсора в исходную позицию.
+                            click_at(x, y, restore_cursor=restore_cursor)
                         # Звук: общий выключатель и персональная настройка шага.
                         # Оба читаются на каждой итерации — меняются без перезапуска.
                         if runtime.get("play_sound", fallback_play_sound) \
                                 and step.get("play_sound", True):
                             self.sound.alert()
-                        # Пауза после клика перед следующим шагом.
+                        # Пауза после действия перед следующим шагом.
                         self.stop_event.wait(cooldown)
                     else:
                         self._emit(
@@ -101,3 +108,41 @@ class ClickerWorker:
             elapsed = time.time() - t0
             wait = interval - elapsed
             self.stop_event.wait(wait if wait > 0 else 0.01)
+
+    def _move_browser_window(self, i, total, step, rgb, cfg):
+        """Перемещает окно браузера, найденное по заголовку активной вкладки.
+
+        Заголовок берётся из шага; если он пуст — из общих настроек
+        (``browser_tab_title``). Окно перемещается в заданные координаты и
+        получает заданный размер (слишком маленькая ширина растягивается до
+        минимально допустимой — как при стягивании окна мышью).
+        """
+        title = str(step.get("tab_title") or cfg.get("browser_tab_title") or "").strip()
+        if not title:
+            self._emit(
+                f"Шаг {i + 1}/{total}: не задан заголовок вкладки браузера — окно не найдено."
+            )
+            return
+        hwnd = find_window_by_title(title)
+        if not hwnd:
+            self._emit(
+                f"Шаг {i + 1}/{total}: совпадение RGB{tuple(rgb)}, но окно с вкладкой "
+                f"«{title}» не найдено."
+            )
+            return
+        rect = move_window_to(
+            hwnd, step["window_x"], step["window_y"],
+            step["window_width"], step["window_height"],
+        )
+        if rect:
+            width = rect[2] - rect[0]
+            height = rect[3] - rect[1]
+            self._emit(
+                f"Шаг {i + 1}/{total}: совпадение RGB{tuple(rgb)} → окно «{title}» "
+                f"перемещено в ({rect[0]}, {rect[1]}), размер {width}×{height}."
+            )
+        else:
+            self._emit(
+                f"Шаг {i + 1}/{total}: не удалось переместить окно «{title}» "
+                f"(возможно, не установлен pywin32)."
+            )

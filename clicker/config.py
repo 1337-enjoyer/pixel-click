@@ -21,6 +21,19 @@ MISMATCH_OPTIONS = {
 }
 MISMATCH_REVERSE = {v: k for k, v in MISMATCH_OPTIONS.items()}
 
+# Типы шагов очереди: обычный клик по области или перемещение окна браузера.
+STEP_TYPE_CLICK = "click"
+STEP_TYPE_MOVE_WINDOW = "move_window"
+STEP_TYPE_OPTIONS = {
+    "Клик по области": STEP_TYPE_CLICK,
+    "Перемещение окна браузера": STEP_TYPE_MOVE_WINDOW,
+}
+STEP_TYPE_REVERSE = {v: k for k, v in STEP_TYPE_OPTIONS.items()}
+
+# Заголовок вкладки браузера по умолчанию: по нему ищется нужное окно
+# браузера, если их открыто несколько.
+DEFAULT_BROWSER_TAB_TITLE = "Яндекс задания"
+
 # Настройки по умолчанию.
 DEFAULT_SETTINGS = {
     "interval": 1.0,
@@ -32,6 +45,8 @@ DEFAULT_SETTINGS = {
     # Внешний вид и управление.
     "theme": DEFAULT_THEME,
     "hotkey": "",
+    # Заголовок вкладки браузера по умолчанию (для поиска окна).
+    "browser_tab_title": DEFAULT_BROWSER_TAB_TITLE,
     "steps": [],
     # Именованные наборы шагов (пресеты) и имя активного набора.
     "presets": [],
