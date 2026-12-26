@@ -28,17 +28,21 @@ def is_available():
     return pystray is not None
 
 
-def _build_image():
+def _build_image(running=False):
     """Рисует значок программы (стрелку-курсор на круге) без внешних файлов.
 
     Значок создаётся программно, чтобы не хранить отдельный файл .ico и
     корректно масштабироваться в трее.
+
+    ``running`` задаёт цвет фонового круга: синий, когда кликер работает,
+    и красный, когда он остановлен.
     """
     size = 64
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
-    # Фоновый круг.
-    draw.ellipse((2, 2, size - 2, size - 2), fill=(33, 150, 243, 255))
+    # Фоновый круг: синий при работе, красный в остановленном состоянии.
+    bg = (33, 150, 243, 255) if running else (229, 57, 53, 255)
+    draw.ellipse((2, 2, size - 2, size - 2), fill=bg)
     # Стрелка-курсор мыши.
     draw.polygon(
         [
@@ -70,6 +74,8 @@ class TrayIcon:
         self._tooltip = tooltip
         self._icon = None
         self._thread = None
+        # Текущее состояние кликера (влияет на цвет значка).
+        self._running = False
 
     def start(self):
         """Создаёт значок и запускает цикл трея в фоновом потоке."""
@@ -84,10 +90,25 @@ class TrayIcon:
             pystray.MenuItem("Выход", self._quit),
         )
         self._icon = pystray.Icon(
-            "toloka_clicker", _build_image(), self._tooltip, menu,
+            "toloka_clicker", _build_image(self._running), self._tooltip, menu,
         )
         self._thread = threading.Thread(target=self._icon.run, daemon=True)
         self._thread.start()
+
+    def set_running(self, running):
+        """Меняет вид значка: стрелка на синем фоне (работа) или красном (стоп).
+
+        Когда кликер запущен, значок остаётся прежним (синий фон). В
+        остановленном состоянии стрелка рисуется на красном фоне, чтобы
+        состояние было видно прямо из трея.
+        """
+        self._running = bool(running)
+        if self._icon is None:
+            return
+        try:
+            self._icon.icon = _build_image(self._running)
+        except Exception:  # noqa: BLE001
+            pass
 
     def set_tooltip(self, text):
         """Обновляет всплывающую подсказку значка (если он создан)."""

@@ -868,6 +868,9 @@ class ClickerApp:
         )
 
         self.sound_player.set_enabled(cfg["sound_enabled"])
+        # Значок в трее: при работе оставляем прежний вид (синий фон).
+        if self.tray_icon is not None:
+            self.tray_icon.set_running(True)
         worker = ClickerWorker(self.stop_event, self.msg_queue, sound_player=self.sound_player)
         self.worker_thread = threading.Thread(target=worker.run, args=(cfg,), daemon=True)
         self.worker_thread.start()
@@ -880,6 +883,9 @@ class ClickerApp:
         self.start_btn.config(state="normal")
         self.stop_btn.config(state="disabled")
         self.status_var.set("Остановлено")
+        # Значок в трее: в остановленном состоянии стрелка на красном фоне.
+        if self.tray_icon is not None:
+            self.tray_icon.set_running(False)
         self._log("Стоп.")
 
     # --- Трей ---------------------------------------------------------------
