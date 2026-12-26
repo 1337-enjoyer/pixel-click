@@ -71,6 +71,11 @@ class ClickerApp:
         # Заголовок вкладки браузера по умолчанию (для поиска окна).
         self.browser_tab_title_var = tk.StringVar(value=DEFAULT_BROWSER_TAB_TITLE)
 
+        # Сворачивать окно в системный трей при нажатии крестика.
+        self.minimize_to_tray_var = tk.BooleanVar(value=True)
+        # Значок в трее (создаётся, если доступна библиотека pystray).
+        self.tray_icon = None
+
         # Общие звуки программы (общий выключатель).
         self.sound_player = SoundPlayer(enabled=self.sound_enabled_var.get())
 
@@ -93,6 +98,7 @@ class ClickerApp:
         self._load_settings()
         self._apply_theme()
         self._start_hotkey()
+        self._create_tray()
         self._poll_queue()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
 
@@ -268,6 +274,17 @@ class ClickerApp:
             text="Работает, даже когда окно кликера не в фокусе.",
         ).grid(row=2, column=0, columnspan=4, sticky="w", padx=4)
 
+        ttk.Checkbutton(
+            f0b, text="Сворачивать в трей при закрытии окна (крестиком)",
+            variable=self.minimize_to_tray_var,
+            command=self._on_tray_setting_change,
+        ).grid(row=3, column=0, columnspan=4, sticky="w", padx=4, pady=3)
+        ttk.Label(
+            f0b, style="Muted.TLabel",
+            text="Полностью закрыть программу можно через значок в трее "
+                 "(правый клик → «Выход»).",
+        ).grid(row=4, column=0, columnspan=4, sticky="w", padx=4)
+
         # --- Браузер ---
         f0c = ttk.LabelFrame(settings_tab, text="Браузер", padding=8)
         f0c.pack(fill="x", pady=4)
@@ -336,6 +353,12 @@ class ClickerApp:
                     self.status_var.set(msg)
                 elif kind == "hotkey":
                     self.toggle()
+                elif kind == "tray_show":
+                    self.show_window()
+                elif kind == "tray_toggle":
+                    self.toggle()
+                elif kind == "tray_quit":
+                    self.quit_app()
         except Exception:
             pass
         self.root.after(120, self._poll_queue)
@@ -714,6 +737,7 @@ class ClickerApp:
             theme_name = DEFAULT_THEME
         self.theme_var.set(theme_name)
         self.hotkey_var.set(str(data.get("hotkey", "")))
+        self.minimize_to_tray_var.set(bool(data.get("minimize_to_tray", True)))
         self.browser_tab_title_var.set(
             str(data.get("browser_tab_title", DEFAULT_BROWSER_TAB_TITLE))
         )
@@ -763,6 +787,7 @@ class ClickerApp:
             "block_in_input_field": bool(self.block_in_input_var.get()),
             "theme": self.theme_var.get(),
             "hotkey": self.hotkey_var.get(),
+            "minimize_to_tray": bool(self.minimize_to_tray_var.get()),
             "browser_tab_title": self.browser_tab_title_var.get().strip(),
             "steps": [normalize_step(s) for s in self.steps],
             "presets": [normalize_preset(p) for p in self.presets],
@@ -857,18 +882,95 @@ class ClickerApp:
         self.status_var.set("Остановлено")
         self._log("Стоп.")
 
+    # --- Трей ---------------------------------------------------------------
+
+    def _create_tray(self):
+        """Создаёт значок в системном трее (если доступна библиотека pystray)."""
+        try:
+            from .tray import TrayIcon, is_available
+        except Exception as e:  # noqa: BLE001
+            self._log(f"Значок в трее недоступен: {e}")
+            return
+        if not is_available():
+            self._log(
+                "Сворачивание в трей недоступно: не установлена библиотека pystray "
+                "(pip install pystray). Крестик будет закрывать программу."
+            )
+            return
+        try:
+            self.tray_icon = TrayIcon(
+                on_show=lambda: self.msg_queue.put(("tray_show", "")),
+                on_toggle=lambda: self.msg_queue.put(("tray_toggle", "")),
+                on_quit=lambda: self.msg_queue.put(("tray_quit", "")),
+                tooltip="Автокликер по пикселю",
+            )
+            self.tray_icon.start()
+            self._log("Значок приложения добавлен в системный трей.")
+        except Exception as e:  # noqa: BLE001
+            self.tray_icon = None
+            self._log(f"Не удалось создать значок в трее: {e}")
+
+    def _on_tray_setting_change(self):
+        """Сохраняет выбор «сворачивать в трей» и поясняет поведение крестика."""
+        self._save_settings(self._collect_config())
+        if self.minimize_to_tray_var.get():
+            if self.tray_icon is not None:
+                self._log("Окно будет сворачиваться в трей при закрытии крестиком.")
+            else:
+                self._log(
+                    "Сворачивание в трей недоступно: установите библиотеку pystray "
+                    "(pip install pystray)."
+                )
+        else:
+            self._log("Закрытие крестиком будет полностью завершать программу.")
+
+    def hide_to_tray(self):
+        """Прячет главное окно в трей, не завершая программу."""
+        try:
+            self.root.withdraw()
+        except Exception:  # noqa: BLE001
+            pass
+        self._log("Окно свёрнуто в трей. Выход — правый клик по значку → «Выход».")
+
+    def show_window(self):
+        """Возвращает окно из трея на передний план."""
+        try:
+            self.root.deiconify()
+            self.root.state("normal")
+            self.root.lift()
+            self.root.focus_force()
+        except Exception:  # noqa: BLE001
+            pass
+
     # --- Закрытие -----------------------------------------------------------
 
     def _on_close(self):
+        """Крестик: свернуть в трей либо полностью закрыть программу."""
+        if self.minimize_to_tray_var.get() and self.tray_icon is not None:
+            self.hide_to_tray()
+        else:
+            self.quit_app()
+
+    def quit_app(self):
+        """Полностью завершает программу (в т. ч. из меню трея)."""
         try:
             self.hotkey_listener.stop()
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         self.stop_event.set()
         self.running = False
         try:
             # Сохраняем всё состояние (в т. ч. наборы) даже при пустой очереди.
             self._save_settings(self._collect_config())
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
-        self.root.destroy()
+        if self.tray_icon is not None:
+            try:
+                self.tray_icon.stop()
+            except Exception:  # noqa: BLE001
+                pass
+            self.tray_icon = None
+        try:
+            self.root.destroy()
+        except Exception:  # noqa: BLE001
+            pass

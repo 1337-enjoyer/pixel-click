@@ -40,6 +40,9 @@ def load_settings(path=SETTINGS_FILE):
     )
     data["theme"] = str(raw.get("theme", data["theme"]))
     data["hotkey"] = str(raw.get("hotkey", data["hotkey"]))
+    data["minimize_to_tray"] = bool(
+        raw.get("minimize_to_tray", data["minimize_to_tray"])
+    )
     data["browser_tab_title"] = str(
         raw.get("browser_tab_title", data["browser_tab_title"])
     )

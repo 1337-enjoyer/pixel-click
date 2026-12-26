@@ -9,6 +9,7 @@
   "block_in_input_field": true,
   "theme": "Изумруд",
   "hotkey": "Ctrl+F2",
+  "minimize_to_tray": true,
   "browser_tab_title": "Яндекс задания",
   "steps": [
     {
