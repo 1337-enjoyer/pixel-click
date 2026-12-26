@@ -35,6 +35,9 @@ def load_settings(path=SETTINGS_FILE):
         pass
     if data["keyboard_idle_delay"] < 0:
         data["keyboard_idle_delay"] = 0.0
+    data["block_in_input_field"] = bool(
+        raw.get("block_in_input_field", data["block_in_input_field"])
+    )
     data["theme"] = str(raw.get("theme", data["theme"]))
     data["hotkey"] = str(raw.get("hotkey", data["hotkey"]))
     data["browser_tab_title"] = str(

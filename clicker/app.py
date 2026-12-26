@@ -61,6 +61,8 @@ class ClickerApp:
         self.restore_cursor_var = tk.BooleanVar(value=True)
         # Сколько секунд клавиатура должна простоять, прежде чем кликать.
         self.keyboard_idle_var = tk.StringVar(value="1.5")
+        # Не кликать, пока фокус в поле ввода (веб-форма или поле Windows).
+        self.block_in_input_var = tk.BooleanVar(value=True)
         self.status_var = tk.StringVar(value="Остановлено")
 
         # Внешний вид и управление.
@@ -224,6 +226,18 @@ class ClickerApp:
             text="Клик откладывается, пока клавиатура активна "
                  "(0 — без задержки).",
         ).grid(row=6, column=0, columnspan=4, sticky="w", padx=4)
+
+        ttk.Checkbutton(
+            f0,
+            text="Не кликать, пока фокус в поле ввода (веб-форма или поле Windows)",
+            variable=self.block_in_input_var,
+        ).grid(row=7, column=0, columnspan=4, sticky="w", padx=4, pady=3)
+        ttk.Label(
+            f0, style="Muted.TLabel",
+            text="Клик откладывается, пока курсор стоит в поле ввода. "
+                 "Определяется через UI Automation (пакет uiautomation); "
+                 "без него — запасной способ для Windows-программ.",
+        ).grid(row=8, column=0, columnspan=4, sticky="w", padx=4)
         self._on_sound_toggle()
 
         # --- Внешний вид и горячие клавиши ---
@@ -690,6 +704,7 @@ class ClickerApp:
         self.play_sound_var.set(bool(data.get("play_sound", True)))
         self.restore_cursor_var.set(bool(data.get("restore_cursor", True)))
         self.keyboard_idle_var.set(str(data.get("keyboard_idle_delay", 1.5)))
+        self.block_in_input_var.set(bool(data.get("block_in_input_field", True)))
         om = str(data.get("on_mismatch", "restart"))
         self.on_mismatch_var.set(MISMATCH_REVERSE.get(om, list(MISMATCH_OPTIONS.keys())[0]))
 
@@ -745,6 +760,7 @@ class ClickerApp:
             "play_sound": bool(self.play_sound_var.get()),
             "restore_cursor": bool(self.restore_cursor_var.get()),
             "keyboard_idle_delay": keyboard_idle_delay,
+            "block_in_input_field": bool(self.block_in_input_var.get()),
             "theme": self.theme_var.get(),
             "hotkey": self.hotkey_var.get(),
             "browser_tab_title": self.browser_tab_title_var.get().strip(),

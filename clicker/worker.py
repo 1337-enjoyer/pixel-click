@@ -5,6 +5,7 @@ import random
 import time
 
 from .config import STEP_TYPE_MOVE_WINDOW
+from .focus import FocusMonitor
 from .keyboard import KeyboardMonitor
 from .screen import click_at, grab_pixel, is_mouse_moving
 from .sound import SoundPlayer
@@ -51,10 +52,19 @@ class ClickerWorker:
         # Задержка клика, пока пользователь печатает: сколько секунд простоя
         # клавиатуры нужно выждать перед кликом (0 — проверка выключена).
         keyboard_delay = float(cfg.get("keyboard_idle_delay", 0.0) or 0.0)
+        # Не кликать, пока фокус ввода находится в поле ввода (веб-форма на
+        # сайте или текстовое поле Windows-программы).
+        block_in_input = bool(cfg.get("block_in_input_field", True))
 
         # Пока очередь работает, следим за активностью клавиатуры в фоне.
         keyboard = KeyboardMonitor()
         keyboard.start()
+
+        # Отслеживание фокуса в поле ввода — в отдельном фоновом потоке.
+        focus = FocusMonitor()
+        if block_in_input:
+            focus.start()
+            self._emit(f"Проверка фокуса в поле ввода: включена ({focus.backend()}).")
 
         while not self.stop_event.is_set():
             t0 = time.time()
@@ -80,6 +90,12 @@ class ClickerWorker:
                             # клавиатура не «успокоится» на заданное время.
                             if keyboard_delay > 0 and not self._wait_keyboard_idle(
                                 keyboard, keyboard_delay, i, len(steps)
+                            ):
+                                break
+                            # Если фокус в поле ввода — откладываем клик, пока
+                            # пользователь не выйдет из поля (веб или Windows).
+                            if block_in_input and not self._wait_input_free(
+                                focus, i, len(steps)
                             ):
                                 break
                             # Защита от вырывания курсора: если пользователь
@@ -124,6 +140,7 @@ class ClickerWorker:
             self.stop_event.wait(wait if wait > 0 else 0.01)
 
         keyboard.stop()
+        focus.stop()
 
     def _wait_keyboard_idle(self, keyboard, delay, index, total):
         """Ждёт, пока клавиатура будет простаивать ``delay`` секунд.
@@ -145,6 +162,25 @@ class ClickerWorker:
                 return True
             remaining = delay - idle
             self.stop_event.wait(min(remaining, 0.05))
+        return False
+
+    def _wait_input_free(self, focus, index, total):
+        """Ждёт, пока фокус ввода покинет поле ввода.
+
+        Возвращает ``True``, если можно кликать, и ``False``, если во время
+        ожидания пришла команда остановки. Сообщение в журнал пишется один
+        раз — только если ожидание действительно потребовалось.
+        """
+        if not focus.is_input_focused():
+            return True
+        self._emit(
+            f"Шаг {index + 1}/{total}: фокус в поле ввода — клик отложен "
+            f"до выхода из поля."
+        )
+        while not self.stop_event.is_set():
+            if not focus.is_input_focused():
+                return True
+            self.stop_event.wait(0.1)
         return False
 
     def _move_browser_window(self, i, total, step, rgb, cfg):

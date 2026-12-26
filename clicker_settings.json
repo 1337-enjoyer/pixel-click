@@ -6,7 +6,8 @@
   "play_sound": true,
   "restore_cursor": true,
   "keyboard_idle_delay": 1.5,
-  "theme": "Dracula",
+  "block_in_input_field": true,
+  "theme": "Изумруд",
   "hotkey": "Ctrl+F2",
   "browser_tab_title": "Яндекс задания",
   "steps": [
