@@ -5,6 +5,7 @@ import random
 import time
 
 from .config import STEP_TYPE_MOVE_WINDOW
+from .keyboard import KeyboardMonitor
 from .screen import click_at, grab_pixel, is_mouse_moving
 from .sound import SoundPlayer
 from .steps import color_match
@@ -47,6 +48,13 @@ class ClickerWorker:
         # переключение действует без перезапуска. Резерв — значение из cfg.
         runtime = cfg.get("runtime") or {}
         fallback_play_sound = bool(cfg.get("play_sound", True))
+        # Задержка клика, пока пользователь печатает: сколько секунд простоя
+        # клавиатуры нужно выждать перед кликом (0 — проверка выключена).
+        keyboard_delay = float(cfg.get("keyboard_idle_delay", 0.0) or 0.0)
+
+        # Пока очередь работает, следим за активностью клавиатуры в фоне.
+        keyboard = KeyboardMonitor()
+        keyboard.start()
 
         while not self.stop_event.is_set():
             t0 = time.time()
@@ -68,6 +76,12 @@ class ClickerWorker:
                             # переносим нужное окно в заданные координаты.
                             self._move_browser_window(i, len(steps), step, (r, g, b), cfg)
                         else:
+                            # Если пользователь печатает, откладываем клик, пока
+                            # клавиатура не «успокоится» на заданное время.
+                            if keyboard_delay > 0 and not self._wait_keyboard_idle(
+                                keyboard, keyboard_delay, i, len(steps)
+                            ):
+                                break
                             # Защита от вырывания курсора: если пользователь
                             # двигает мышь прямо сейчас — не кликаем в этом цикле,
                             # а просто пропускаем шаг (пиксель перепроверится позже).
@@ -108,6 +122,30 @@ class ClickerWorker:
             elapsed = time.time() - t0
             wait = interval - elapsed
             self.stop_event.wait(wait if wait > 0 else 0.01)
+
+        keyboard.stop()
+
+    def _wait_keyboard_idle(self, keyboard, delay, index, total):
+        """Ждёт, пока клавиатура будет простаивать ``delay`` секунд.
+
+        Возвращает ``True``, если можно кликать, и ``False``, если во время
+        ожидания пришла команда остановки. Сообщение в журнал пишется один
+        раз — только если ожидание действительно потребовалось.
+        """
+        idle = keyboard.seconds_since_last_activity()
+        if idle is None or idle >= delay:
+            return True
+        self._emit(
+            f"Шаг {index + 1}/{total}: клавиатура активна — клик отложен "
+            f"до {delay:g} с простоя."
+        )
+        while not self.stop_event.is_set():
+            idle = keyboard.seconds_since_last_activity()
+            if idle is None or idle >= delay:
+                return True
+            remaining = delay - idle
+            self.stop_event.wait(min(remaining, 0.05))
+        return False
 
     def _move_browser_window(self, i, total, step, rgb, cfg):
         """Перемещает окно браузера, найденное по заголовку активной вкладки.

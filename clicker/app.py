@@ -59,6 +59,8 @@ class ClickerApp:
         self.sound_enabled_var = tk.BooleanVar(value=True)
         self.play_sound_var = tk.BooleanVar(value=True)
         self.restore_cursor_var = tk.BooleanVar(value=True)
+        # Сколько секунд клавиатура должна простоять, прежде чем кликать.
+        self.keyboard_idle_var = tk.StringVar(value="1.5")
         self.status_var = tk.StringVar(value="Остановлено")
 
         # Внешний вид и управление.
@@ -212,6 +214,16 @@ class ClickerApp:
             f0, text="Возвращать курсор в исходную позицию после клика",
             variable=self.restore_cursor_var,
         ).grid(row=4, column=0, columnspan=4, sticky="w", padx=4, pady=3)
+
+        ttk.Label(f0, text="Задержка клика при наборе текста, сек:")\
+            .grid(row=5, column=0, columnspan=2, sticky="w", padx=4, pady=3)
+        ttk.Entry(f0, textvariable=self.keyboard_idle_var, width=10)\
+            .grid(row=5, column=2, sticky="w", padx=4, pady=3)
+        ttk.Label(
+            f0, style="Muted.TLabel",
+            text="Клик откладывается, пока клавиатура активна "
+                 "(0 — без задержки).",
+        ).grid(row=6, column=0, columnspan=4, sticky="w", padx=4)
         self._on_sound_toggle()
 
         # --- Внешний вид и горячие клавиши ---
@@ -677,6 +689,7 @@ class ClickerApp:
         self.sound_enabled_var.set(bool(data.get("sound_enabled", True)))
         self.play_sound_var.set(bool(data.get("play_sound", True)))
         self.restore_cursor_var.set(bool(data.get("restore_cursor", True)))
+        self.keyboard_idle_var.set(str(data.get("keyboard_idle_delay", 1.5)))
         om = str(data.get("on_mismatch", "restart"))
         self.on_mismatch_var.set(MISMATCH_REVERSE.get(om, list(MISMATCH_OPTIONS.keys())[0]))
 
@@ -718,6 +731,12 @@ class ClickerApp:
             cooldown = float(self.cooldown_var.get().replace(",", "."))
         except ValueError:
             cooldown = 1.0
+        try:
+            keyboard_idle_delay = float(
+                self.keyboard_idle_var.get().replace(",", ".")
+            )
+        except ValueError:
+            keyboard_idle_delay = 1.5
         return {
             "interval": interval,
             "cooldown": cooldown,
@@ -725,6 +744,7 @@ class ClickerApp:
             "sound_enabled": bool(self.sound_enabled_var.get()),
             "play_sound": bool(self.play_sound_var.get()),
             "restore_cursor": bool(self.restore_cursor_var.get()),
+            "keyboard_idle_delay": keyboard_idle_delay,
             "theme": self.theme_var.get(),
             "hotkey": self.hotkey_var.get(),
             "browser_tab_title": self.browser_tab_title_var.get().strip(),
@@ -750,6 +770,23 @@ class ClickerApp:
             return None
         if cooldown < 0:
             self._error("Ошибка", "Пауза после клика не может быть отрицательной.", silent)
+            return None
+        try:
+            keyboard_delay = float(self.keyboard_idle_var.get().replace(",", "."))
+        except ValueError:
+            self._error(
+                "Ошибка",
+                "Проверьте поле «Задержка клика при наборе текста»: "
+                "должно быть число.",
+                silent,
+            )
+            return None
+        if keyboard_delay < 0:
+            self._error(
+                "Ошибка",
+                "Задержка клика при наборе текста не может быть отрицательной.",
+                silent,
+            )
             return None
         return self._collect_config()
 

@@ -27,6 +27,14 @@ def load_settings(path=SETTINGS_FILE):
     data["play_sound"] = bool(raw.get("play_sound", data["play_sound"]))
     data["sound_enabled"] = bool(raw.get("sound_enabled", data["sound_enabled"]))
     data["restore_cursor"] = bool(raw.get("restore_cursor", data["restore_cursor"]))
+    try:
+        data["keyboard_idle_delay"] = float(
+            raw.get("keyboard_idle_delay", data["keyboard_idle_delay"])
+        )
+    except (TypeError, ValueError):
+        pass
+    if data["keyboard_idle_delay"] < 0:
+        data["keyboard_idle_delay"] = 0.0
     data["theme"] = str(raw.get("theme", data["theme"]))
     data["hotkey"] = str(raw.get("hotkey", data["hotkey"]))
     data["browser_tab_title"] = str(

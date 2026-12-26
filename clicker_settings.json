@@ -1,10 +1,11 @@
 {
   "interval": 1.0,
-  "cooldown": 0.2,
+  "cooldown": 0.1,
   "on_mismatch": "skip",
   "sound_enabled": true,
   "play_sound": true,
   "restore_cursor": true,
+  "keyboard_idle_delay": 1.5,
   "theme": "Dracula",
   "hotkey": "Ctrl+F2",
   "browser_tab_title": "Яндекс задания",
@@ -75,7 +76,7 @@
       "window_width": 0,
       "window_height": 0,
       "tab_title": "",
-      "play_sound": true,
+      "play_sound": false,
       "enabled": true
     },
     {
@@ -195,7 +196,7 @@
           "window_width": 0,
           "window_height": 0,
           "tab_title": "",
-          "play_sound": true,
+          "play_sound": false,
           "enabled": true
         },
         {

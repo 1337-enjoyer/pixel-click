@@ -1,0 +1,251 @@
+{
+  "interval": 1.0,
+  "cooldown": 0.2,
+  "on_mismatch": "skip",
+  "sound_enabled": true,
+  "play_sound": true,
+  "restore_cursor": true,
+  "theme": "Dracula",
+  "hotkey": "Ctrl+F2",
+  "browser_tab_title": "Яндекс задания",
+  "steps": [
+    {
+      "type": "click",
+      "name": "",
+      "check_x": -1644,
+      "check_y": 523,
+      "color": [
+        254,
+        110,
+        66
+      ],
+      "tolerance": 10,
+      "x1": -1705,
+      "y1": 679,
+      "x2": -1612,
+      "y2": 696,
+      "window_x": 0,
+      "window_y": 0,
+      "window_width": 0,
+      "window_height": 0,
+      "tab_title": "",
+      "play_sound": false,
+      "enabled": true
+    },
+    {
+      "type": "click",
+      "name": "",
+      "check_x": -1867,
+      "check_y": 518,
+      "color": [
+        223,
+        89,
+        209
+      ],
+      "tolerance": 10,
+      "x1": -1628,
+      "y1": 723,
+      "x2": -1492,
+      "y2": 748,
+      "window_x": 0,
+      "window_y": 0,
+      "window_width": 0,
+      "window_height": 0,
+      "tab_title": "",
+      "play_sound": false,
+      "enabled": true
+    },
+    {
+      "type": "click",
+      "name": "",
+      "check_x": -1847,
+      "check_y": 204,
+      "color": [
+        242,
+        77,
+        99
+      ],
+      "tolerance": 10,
+      "x1": -1494,
+      "y1": 66,
+      "x2": -1466,
+      "y2": 87,
+      "window_x": 0,
+      "window_y": 0,
+      "window_width": 0,
+      "window_height": 0,
+      "tab_title": "",
+      "play_sound": false,
+      "enabled": true
+    },
+    {
+      "type": "move_window",
+      "name": "",
+      "check_x": -895,
+      "check_y": 650,
+      "color": [
+        255,
+        221,
+        83
+      ],
+      "tolerance": 10,
+      "x1": 0,
+      "y1": 0,
+      "x2": 0,
+      "y2": 0,
+      "window_x": -1920,
+      "window_y": 57,
+      "window_width": 100,
+      "window_height": 1080,
+      "tab_title": "Яндекс задания",
+      "play_sound": false,
+      "enabled": true
+    },
+    {
+      "type": "click",
+      "name": "",
+      "check_x": -1499,
+      "check_y": 667,
+      "color": [
+        255,
+        221,
+        83
+      ],
+      "tolerance": 10,
+      "x1": -1632,
+      "y1": 669,
+      "x2": -1500,
+      "y2": 687,
+      "window_x": 0,
+      "window_y": 0,
+      "window_width": 0,
+      "window_height": 0,
+      "tab_title": "",
+      "play_sound": false,
+      "enabled": true
+    }
+  ],
+  "presets": [
+    {
+      "name": "full",
+      "steps": [
+        {
+          "type": "click",
+          "name": "",
+          "check_x": -1644,
+          "check_y": 523,
+          "color": [
+            254,
+            110,
+            66
+          ],
+          "tolerance": 10,
+          "x1": -1705,
+          "y1": 679,
+          "x2": -1612,
+          "y2": 696,
+          "window_x": 0,
+          "window_y": 0,
+          "window_width": 0,
+          "window_height": 0,
+          "tab_title": "",
+          "play_sound": false,
+          "enabled": true
+        },
+        {
+          "type": "click",
+          "name": "",
+          "check_x": -1867,
+          "check_y": 518,
+          "color": [
+            223,
+            89,
+            209
+          ],
+          "tolerance": 10,
+          "x1": -1628,
+          "y1": 723,
+          "x2": -1492,
+          "y2": 748,
+          "window_x": 0,
+          "window_y": 0,
+          "window_width": 0,
+          "window_height": 0,
+          "tab_title": "",
+          "play_sound": false,
+          "enabled": true
+        },
+        {
+          "type": "click",
+          "name": "",
+          "check_x": -1847,
+          "check_y": 204,
+          "color": [
+            242,
+            77,
+            99
+          ],
+          "tolerance": 10,
+          "x1": -1494,
+          "y1": 66,
+          "x2": -1466,
+          "y2": 87,
+          "window_x": 0,
+          "window_y": 0,
+          "window_width": 0,
+          "window_height": 0,
+          "tab_title": "",
+          "play_sound": false,
+          "enabled": true
+        },
+        {
+          "type": "move_window",
+          "name": "",
+          "check_x": -895,
+          "check_y": 650,
+          "color": [
+            255,
+            221,
+            83
+          ],
+          "tolerance": 10,
+          "x1": 0,
+          "y1": 0,
+          "x2": 0,
+          "y2": 0,
+          "window_x": -1920,
+          "window_y": 57,
+          "window_width": 100,
+          "window_height": 1080,
+          "tab_title": "Яндекс задания",
+          "play_sound": false,
+          "enabled": true
+        },
+        {
+          "type": "click",
+          "name": "",
+          "check_x": -1499,
+          "check_y": 667,
+          "color": [
+            255,
+            221,
+            83
+          ],
+          "tolerance": 10,
+          "x1": -1632,
+          "y1": 669,
+          "x2": -1500,
+          "y2": 687,
+          "window_x": 0,
+          "window_y": 0,
+          "window_width": 0,
+          "window_height": 0,
+          "tab_title": "",
+          "play_sound": false,
+          "enabled": true
+        }
+      ]
+    }
+  ],
+  "active_preset": "full"
+}
